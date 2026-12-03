@@ -1,0 +1,200 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground-rgb: 30, 41, 59;
+  --background-rgb: 241, 245, 249;
+}
+
+body {
+  color: rgb(var(--foreground-rgb));
+  background: rgb(var(--background-rgb));
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Quy định font Times New Roman chuẩn cho văn bản hành chính theo HD 05-HD/VPTW & Nghị định 30/2020 */
+.font-serif, .font-times, .administrative-doc, [data-doc-font="times"] {
+  font-family: "Times New Roman", Times, Georgia, serif;
+  font-variant-ligatures: normal;
+  text-rendering: optimizeLegibility;
+}
+
+/* Khổ trang giấy chuẩn Word A4 liên tục */
+.word-canvas-bg {
+  background-color: #eef2f6;
+  background-image: radial-gradient(#d1d5db 0.75px, transparent 0.75px);
+  background-size: 24px 24px;
+}
+
+.word-a4-paper {
+  background-color: #ffffff;
+  width: 100%;
+  max-width: 860px;
+  min-height: 1120px;
+  margin: 0 auto;
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  border: 1px solid #e2e8f0;
+}
+
+/* Custom styling for Tiptap Editor & Document Content */
+.tiptap {
+  outline: none;
+  min-height: 120px;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.tiptap p, .document-prose-view p, .document-section-body p {
+  margin-bottom: 0.75rem;
+  line-height: 1.8;
+  text-align: justify;
+  text-indent: 1.25cm;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.tiptap p:last-child, .document-prose-view p:last-child {
+  margin-bottom: 0;
+}
+
+.document-prose-view h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
+  color: #0f172a;
+}
+
+.document-prose-view h2, .tiptap h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  color: #0f172a;
+}
+
+.document-prose-view h3, .tiptap h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+  color: #1e293b;
+}
+
+.tiptap ul, .document-prose-view ul {
+  list-style-type: disc;
+  padding-left: 2.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tiptap ol, .document-prose-view ol {
+  list-style-type: decimal;
+  padding-left: 2.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tiptap blockquote, .document-prose-view blockquote {
+  border-left: 3px solid #cbd5e1;
+  padding-left: 0.85rem;
+  font-style: italic;
+  color: #475569;
+  margin: 0.75rem 0;
+}
+
+.tiptap mark, .anchor-highlight {
+  background-color: #fef08a;
+  padding: 0.1rem 0.25rem;
+  border-radius: 0.15rem;
+  border-bottom: 1.5px solid #eab308;
+}
+
+/* Slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* In chuẩn trình duyệt Ctrl + P theo thể thức Nghị định 30/2020/NĐ-CP */
+@media print {
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 14pt !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Ẩn toàn bộ các thành phần giao diện không thuộc nội dung văn bản */
+  header,
+  nav,
+  aside,
+  .print-hide,
+  [data-print-hide="true"],
+  button {
+    display: none !important;
+  }
+
+  /* Định dạng khổ giấy A4 chuẩn thể thức */
+  @page {
+    size: A4 portrait;
+    margin: 20mm 15mm 20mm 25mm; /* Trên 20-25mm, dưới 20-25mm, phải 15-20mm, trái 30-35mm */
+  }
+
+  /* Reset toàn bộ layout fixed/overlay để trang in trải dài liền mạch */
+  div.fixed, div.overflow-hidden, div.overflow-y-auto {
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    background: transparent !important;
+  }
+
+  /* Trang giấy in A4 không có viền bóng đổ màn hình */
+  #doc-canvas {
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: auto !important;
+  }
+
+  /* Không in highlight nền comment hay đường viền soạn thảo */
+  mark, .comment-anchor {
+    background: transparent !important;
+    color: inherit !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+
+  /* Section đang sửa hiển thị như văn bản in thường */
+  section {
+    border: none !important;
+    box-shadow: none !important;
+    ring: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 1rem 0 !important;
+  }
+}
