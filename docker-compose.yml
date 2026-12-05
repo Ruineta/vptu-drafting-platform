@@ -55,8 +55,8 @@ services:
   # 5. FastAPI Backend Engine
   backend:
     build:
-      context: .
-      dockerfile: backend/Dockerfile
+      context: ./backend
+      dockerfile: Dockerfile
     container_name: vptu_backend
     restart: always
     environment:
