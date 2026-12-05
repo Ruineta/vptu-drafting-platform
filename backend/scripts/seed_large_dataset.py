@@ -46,7 +46,7 @@ TASKS_DATA = [
         "ref": "Kết luận số 21-KL/TW của Hội nghị Trung ương 4 khóa XIII",
         "orientation": "Xây dựng Đảng bộ Thành phố trong sạch, vững mạnh tiêu biểu.",
         "author": "user-ha", "members": ["user-nam", "user-lan"],
-        "state": "V2_REVISING", "gate": "COMPLIANCE_REVIEW", "locked": True, "deadline_days": 20
+        "state": "V2_REVISING", "gate": "NONE", "locked": True, "deadline_days": 20
     },
     {
         "code": "NV-2026-DA-013",
@@ -163,7 +163,7 @@ TASKS_DATA = [
         "ref": "Quy chế làm việc của Thành ủy số 05-QC/TU",
         "orientation": "Quy định rõ thời hạn xin ý kiến và trách nhiệm giải trình của UBND thành phố.",
         "author": "user-ha", "members": ["user-nam"],
-        "state": "V2_REVISING", "gate": "COMPLIANCE_REVIEW", "locked": True, "deadline_days": 12
+        "state": "V2_REVISING", "gate": "NONE", "locked": True, "deadline_days": 12
     },
     {
         "code": "NV-2026-QD-026",
@@ -219,7 +219,7 @@ TASKS_DATA = [
         "ref": "Nghị quyết số 50-NQ/TW của Bộ Chính trị",
         "orientation": "Thu hút các tập đoàn công nghệ toàn cầu, chuẩn bị sẵn sàng quỹ đất sạch và hạ tầng điện lực.",
         "author": "user-nam", "members": ["user-tuan", "user-ha"],
-        "state": "V2_REVISING", "gate": "COMPLIANCE_REVIEW", "locked": True, "deadline_days": 15
+        "state": "V2_REVISING", "gate": "NONE", "locked": True, "deadline_days": 15
     },
     {
         "code": "NV-2026-BC-032",
@@ -356,7 +356,7 @@ TASKS_DATA = [
         "ref": "Quyết định của Thủ tướng Chính phủ",
         "orientation": "Thực chất, không chạy theo thành tích, gắn với nếp sống văn minh và giữ gìn vệ sinh môi trường.",
         "author": "user-lan", "members": ["user-ha"],
-        "state": "V2_REVISING", "gate": "COMPLIANCE_REVIEW", "locked": True, "deadline_days": 15
+        "state": "V2_REVISING", "gate": "NONE", "locked": True, "deadline_days": 15
     },
     {
         "code": "NV-2026-BC-047",

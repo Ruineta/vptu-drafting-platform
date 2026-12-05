@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.models.entities import (
     Task, Document, DocumentSection, FeedbackItem, ReferenceDocument,
-    DossierPackage, ComplianceReport, User
+    DossierPackage, User
 )
 from backend.app.schemas.schemas import (
     PackageStatusDTO, PackageCheckItem, DossierPackageDTO, UserRef
@@ -45,37 +45,36 @@ class PackagingService:
         q_fb = select(FeedbackItem).where(FeedbackItem.task_id == task_id)
         res_fb = await db.execute(q_fb)
         feedbacks = res_fb.scalars().all()
-        all_resolved = len(feedbacks) > 0 and all(f.resolution != "PENDING" for f in feedbacks)
+        all_resolved = all(f.resolution != "PENDING" for f in feedbacks)
 
-        # 4. Kiểm tra Căn cứ pháp lý
+        # 4. Kiểm tra Tài liệu liên quan
         q_ref = select(ReferenceDocument).where(ReferenceDocument.task_id == task_id)
         res_ref = await db.execute(q_ref)
         refs_count = len(res_ref.scalars().all())
 
-        # 5. Kiểm tra Thể thức Linter
-        q_rep = select(ComplianceReport).where(ComplianceReport.task_id == task_id).order_by(ComplianceReport.created_at.desc())
-        res_rep = await db.execute(q_rep)
-        latest_rep = res_rep.scalars().first()
-        linter_passed = latest_rep is not None and latest_rep.error_count == 0
-
         items = [
             PackageCheckItem(
                 code="DU_THAO_V2",
-                label="Dự thảo văn bản hoàn thiện (V2)",
+                label="Dự thảo văn bản hoàn thiện",
                 ready=has_v2,
-                detail="Đã đồng bộ nội dung tiếp thu" if has_v2 else "Chưa khởi tạo Dự thảo V2"
+                detail="Đã đồng bộ nội dung tiếp thu" if has_v2 else "Chưa khởi tạo bản hoàn thiện"
             ),
-            PackageCheckItem(
-                code="TO_TRINH",
-                label="Tờ trình ban hành văn bản",
-                ready=has_tt,
-                detail="Đầy đủ 4 đề mục theo quy định" if has_tt else "Chưa có dự thảo Tờ trình"
-            ),
+        ]
+        if task.document_type != "TO_TRINH":
+            items.append(
+                PackageCheckItem(
+                    code="TO_TRINH",
+                    label="Tờ trình ban hành văn bản",
+                    ready=has_tt,
+                    detail="Đầy đủ đề mục theo quy định" if has_tt else "Chưa có dự thảo Tờ trình"
+                )
+            )
+        items.extend([
             PackageCheckItem(
                 code="BANG_GIAI_TRINH",
                 label="Bảng tổng hợp tiếp thu - giải trình",
                 ready=all_resolved,
-                detail=f"Đã xử lý {sum(1 for f in feedbacks if f.resolution != 'PENDING')}/{len(feedbacks)} ý kiến" if feedbacks else "Chưa có ý kiến phản biện"
+                detail=f"Đã xử lý {sum(1 for f in feedbacks if f.resolution != 'PENDING')}/{len(feedbacks)} ý kiến" if feedbacks else "Không có ý kiến góp ý tồn đọng"
             ),
             PackageCheckItem(
                 code="TAI_LIEU_LIEN_QUAN",
@@ -83,13 +82,7 @@ class PackagingService:
                 ready=(refs_count > 0),
                 detail=f"Đã đính kèm {refs_count} tệp tài liệu liên quan"
             ),
-            PackageCheckItem(
-                code="THAM_TRA_THE_THUC",
-                label="Báo cáo thẩm tra thể thức Hướng dẫn 05",
-                ready=linter_passed,
-                detail=f"Điểm tuân thủ: {latest_rep.score}/100" if latest_rep else "Chưa kiểm tra thể thức"
-            )
-        ]
+        ])
 
         can_sign = PermissionService.can_sign_package(task, user)
 
@@ -168,11 +161,17 @@ class PackagingService:
             hdr_cells[2].text = "Hình thức tiếp thu"
             hdr_cells[3].text = "Giải trình / Nội dung chỉnh lý"
 
+            resolution_labels = {
+                "ACCEPTED": "Tiếp thu toàn bộ",
+                "PARTIAL": "Tiếp thu một phần",
+                "EXPLAINED": "Giải trình bảo lưu",
+                "PENDING": "Chờ xử lý",
+            }
             for item in items:
                 row_cells = table.add_row().cells
                 row_cells[0].text = f"{item.source_unit}\n({item.source_name})"
                 row_cells[1].text = item.content
-                row_cells[2].text = item.resolution
+                row_cells[2].text = resolution_labels.get(item.resolution, "Đang xử lý")
                 row_cells[3].text = item.revised_text or item.explanation or ""
 
         file_stream = io.BytesIO()

@@ -32,7 +32,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     full_name = Column(String(255), nullable=False)
     position_title = Column(String(255), default="Chuyên viên", nullable=False)
-    system_role = Column(String(50), default="STAFF", nullable=False)  # LEADER, STAFF, CLERK, ADMIN
+    system_role = Column(String(50), default="STAFF", nullable=False)  # LEADER, STAFF, ADMIN
     digital_cert_id = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     authz_version = Column(Integer, default=1, nullable=False)
@@ -73,6 +73,7 @@ class Task(Base):
     orientation_text = Column(Text, nullable=True)
     outline_content = Column(Text, nullable=True)
     deadline = Column(DateTime, nullable=True)
+    feedback_deadline = Column(DateTime, nullable=True)
     
     leader_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     lead_author_id = Column(String(36), ForeignKey("users.id"), nullable=False)
@@ -94,7 +95,6 @@ class Task(Base):
     references = relationship("ReferenceDocument", back_populates="task", cascade="all, delete-orphan")
     documents = relationship("Document", back_populates="task", cascade="all, delete-orphan")
     feedback_items = relationship("FeedbackItem", back_populates="task", cascade="all, delete-orphan")
-    compliance_reports = relationship("ComplianceReport", back_populates="task", cascade="all, delete-orphan")
     package = relationship("DossierPackage", uselist=False, back_populates="task", cascade="all, delete-orphan")
 
 class TaskMember(Base):
@@ -218,27 +218,8 @@ class Comment(Base):
 
     section = relationship("DocumentSection", back_populates="comments")
     author = relationship("User", foreign_keys=[author_id])
-    suggestions = relationship("AIDiffSuggestion", back_populates="comment", cascade="all, delete-orphan")
     replies = relationship("Comment", backref=backref("parent", remote_side=[id]), cascade="all, delete-orphan")
 
-class AIDiffSuggestion(Base):
-    __tablename__ = "ai_diff_suggestions"
-
-    id = Column(String(36), primary_key=True, default=gen_uuid_str)
-    comment_id = Column(String(36), ForeignKey("comments.id"), nullable=False)
-    original_excerpt = Column(Text, nullable=False)
-    suggested_text = Column(Text, nullable=False)
-    diff_ops = Column(JSON, nullable=True)
-    justification = Column(Text, nullable=False)
-    legal_citations = Column(JSON, nullable=True)
-    confidence = Column(Float, default=0.9, nullable=False)
-    nli_passed = Column(Boolean, default=True, nullable=False)
-    decision = Column(String(30), default="PENDING", nullable=False)  # PENDING, ACCEPTED, MODIFIED, REJECTED
-    final_text = Column(Text, nullable=True)
-    decided_by = Column(String(36), ForeignKey("users.id"), nullable=True)
-    decided_at = Column(DateTime, nullable=True)
-
-    comment = relationship("Comment", back_populates="suggestions")
 
 class FeedbackItem(Base):
     __tablename__ = "feedback_items"
@@ -263,22 +244,6 @@ class FeedbackItem(Base):
     task = relationship("Task", back_populates="feedback_items")
     section = relationship("DocumentSection")
 
-class ComplianceReport(Base):
-    __tablename__ = "compliance_reports"
-
-    id = Column(String(36), primary_key=True, default=gen_uuid_str)
-    task_id = Column(String(36), ForeignKey("tasks.id"), nullable=False)
-    document_kind = Column(String(50), default="DU_THAO", nullable=False)
-    run_by = Column(String(36), ForeignKey("users.id"), nullable=False)
-    score = Column(Integer, default=100, nullable=False)
-    error_count = Column(Integer, default=0, nullable=False)
-    warning_count = Column(Integer, default=0, nullable=False)
-    is_passed = Column(Boolean, default=True, nullable=False)
-    violations = Column(JSON, default=list, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-
-    task = relationship("Task", back_populates="compliance_reports")
-    runner = relationship("User", foreign_keys=[run_by])
 
 class DossierPackage(Base):
     __tablename__ = "dossier_packages"

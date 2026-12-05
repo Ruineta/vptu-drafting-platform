@@ -78,6 +78,7 @@ class TaskSummaryDTO(BaseModel):
     workflow_state: str
     pending_gate: str
     deadline: Optional[str] = None
+    feedback_deadline: Optional[str] = None
     leader: UserRef
     lead_author: UserRef
     my_task_role: Optional[str] = None

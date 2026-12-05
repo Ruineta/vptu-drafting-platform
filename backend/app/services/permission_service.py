@@ -88,27 +88,26 @@ class PermissionService:
         if member:
             return member.task_role
 
-        if user.system_role == "CLERK":
-            return "CLERK"
         return None
 
     @staticmethod
     async def can_view_task(db: AsyncSession, task: Task, user: User) -> bool:
         if user.system_role == "ADMIN":
             return True
-        if task.workflow_state == "V2_FINALIZED":
-            return True
         if task.leader_id == user.id:
             return True
         if task.lead_author_id == user.id:
-            return True
-        if user.system_role == "CLERK" and task.pending_gate == "COMPLIANCE_REVIEW":
             return True
 
         q = select(TaskMember).where(TaskMember.task_id == task.id, TaskMember.user_id == user.id)
         res = await db.execute(q)
         if res.scalar_one_or_none():
             return True
+
+        # Kho lưu trữ hồ sơ đã đóng gói: chỉ cán bộ đơn vị nội bộ VPTU mới được xem chéo
+        if task.workflow_state == "V2_FINALIZED":
+            if not user.department or user.department.is_internal:
+                return True
         return False
 
     @staticmethod
@@ -124,7 +123,6 @@ class PermissionService:
         member = res.scalar_one_or_none()
         task_role = member.task_role if member else None
 
-        is_clerk = user.system_role == "CLERK"
         is_admin = user.system_role == "ADMIN"
 
         if is_admin:
@@ -152,8 +150,6 @@ class PermissionService:
 
         elif state == "V1_DRAFTING":
             if gate == "NONE":
-                if is_leader or is_lead_author or task_role in ("SECTION_AUTHOR", "REVIEWER", "COLLABORATOR"):
-                    actions.append("COMMENT")
                 if is_lead_author:
                     actions.extend(["EDIT_DRAFT", "EDIT_OUTLINE", "MANAGE_REFERENCES", "MANAGE_MEMBERS", "SUBMIT_V1"])
                 elif task_role == "SECTION_AUTHOR":
@@ -176,23 +172,18 @@ class PermissionService:
 
         elif state == "V2_REVISING":
             if gate == "NONE":
-                if is_leader or is_lead_author or task_role in ("SECTION_AUTHOR", "REVIEWER", "COLLABORATOR"):
-                    actions.append("COMMENT")
                 if is_leader:
                     actions.extend(["REQUEST_REDRAFT"])
                 if is_lead_author:
                     actions.extend([
-                        "EDIT_DRAFT", "USE_COPILOT", "RESOLVE_FEEDBACK",
-                        "SUBMIT_V2", "RUN_LINTER", "SUBMIT_COMPLIANCE", "MANAGE_REFERENCES"
+                        "EDIT_DRAFT", "RESOLVE_FEEDBACK",
+                        "SUBMIT_V2", "MANAGE_REFERENCES"
                     ])
                 elif task_role == "SECTION_AUTHOR":
-                    actions.extend(["EDIT_DRAFT", "USE_COPILOT", "RESOLVE_FEEDBACK"])
-            elif gate == "COMPLIANCE_REVIEW":
-                if is_clerk:
-                    actions.extend(["RUN_LINTER", "PASS_COMPLIANCE", "RETURN_COMPLIANCE"])
+                    actions.extend(["EDIT_DRAFT", "RESOLVE_FEEDBACK"])
             elif gate == "READY_TO_SIGN":
                 if is_leader:
-                    actions.extend(["SIGN_PACKAGE", "REQUEST_REDRAFT"])
+                    actions.extend(["SIGN_PACKAGE", "RETURN_V2", "REQUEST_REDRAFT"])
 
         elif state == "V2_FINALIZED":
             if await PermissionService.can_view_task(db, task, user):

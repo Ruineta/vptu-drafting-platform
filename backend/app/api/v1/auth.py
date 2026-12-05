@@ -27,6 +27,7 @@ from backend.app.core.security import (
 from backend.app.core.token_store import token_store
 from backend.app.models.entities import User, UserSession, utc_now_naive
 from backend.app.schemas.schemas import (
+    DemoAccountDTO,
     DepartmentRef,
     LoginRequest,
     LoginResponse,
@@ -457,3 +458,30 @@ async def list_my_sessions(
 @router.get("/myaccount", response_model=UserDTO, include_in_schema=False)
 async def get_me(current_user: User = Depends(get_current_user)):
     return _to_user_dto(current_user)
+
+
+@router.get("/demo-accounts", response_model=List[DemoAccountDTO])
+async def list_demo_accounts(db: AsyncSession = Depends(get_db)):
+    """
+    Danh sách tài khoản demo phục vụ đăng nhập nhanh khi bật DEMO_MODE
+    """
+    if not settings.DEMO_MODE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "FORBIDDEN_ACTION", "message": "Chế độ demo đang tắt trên môi trường này"},
+        )
+
+    q = select(User).options(selectinload(User.department)).where(User.is_active == True)
+    res = await db.execute(q)
+    users = res.scalars().all()
+
+    return [
+        DemoAccountDTO(
+            username=u.username,
+            full_name=u.full_name,
+            system_role=u.system_role,
+            position_title=u.position_title,
+            department_name=u.department.name if u.department else "",
+        )
+        for u in users
+    ]

@@ -126,6 +126,9 @@ class SectionService:
         if task.lead_author_id != user.id:
             raise ForbiddenActionError("Chỉ Chuyên viên chủ trì mới có quyền khởi tạo và chỉnh sửa Tờ trình")
 
+        if task.document_type == "TO_TRINH":
+            raise ForbiddenActionError("Hồ sơ có loại văn bản chính là Tờ trình nên không khởi tạo thêm Tờ trình kèm theo")
+
         if task.workflow_state not in ("OUTLINE_LOCKED", "V1_DRAFTING", "FEEDBACK_COLLECTED", "V2_REVISING"):
             raise ForbiddenActionError("Chỉ khởi tạo Tờ trình khi đề cương đã được duyệt hoặc đang trong giai đoạn soạn thảo, lấy ý kiến, hoàn thiện")
 
@@ -418,13 +421,8 @@ class SectionService:
         if not can_edit:
             raise ForbiddenActionError("Bạn không có quyền chỉnh sửa đề mục này")
 
-        # Check Lock Token
+        # Không khóa chặn nhau giữa các cán bộ có quyền EDIT (đồng bộ theo mô hình CRDT/Yjs + kiểm soát xung đột phiên bản)
         curr_lock = await lock_store.get_lock(section_id)
-        if curr_lock and curr_lock["user_id"] != user.id:
-            holder = curr_lock["user_name"]
-            raise SectionLockedError(locked_by_name=holder, message="Đề mục đang được chỉnh sửa bởi cán bộ khác")
-
-        # Đảm bảo lock được gia hạn tự động cho phiên lưu của chính cán bộ này
         if not curr_lock:
             await lock_store.acquire(section_id, user.id, user.full_name, ttl=120)
             curr_lock = await lock_store.get_lock(section_id)

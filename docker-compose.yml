@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  # 1. Cơ sở dữ liệu quan hệ PostgreSQL 16
+  postgres:
+    image: postgres:16-alpine
+    container_name: vptu_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: vptu_admin
+      POSTGRES_PASSWORD: vptu_secure_password_2026
+      POSTGRES_DB: vptu_copilot_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/database/init_schema.sql:/docker-entrypoint-initdb.d/init_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vptu_admin -d vptu_copilot_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 2. Bộ đệm và Quản lý phiên / thu hồi quyền tức thời Redis 7.2
+  redis:
+    image: redis:7.2-alpine
+    container_name: vptu_redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass vptu_redis_pass_2026
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "vptu_redis_pass_2026", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 3. Kho lưu trữ đối tượng MinIO (S3-compatible) cho tệp đính kèm và hồ sơ
+  minio:
+    image: minio/minio:RELEASE.2024-09-22T00-33-43Z
+    container_name: vptu_minio
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: vptu_minio_admin
+      MINIO_ROOT_PASSWORD: vptu_minio_secret_key_2026
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web Console
+    volumes:
+      - miniodata:/data
+
+  # 5. FastAPI Backend Engine
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: vptu_backend
+    restart: always
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vptu_admin:vptu_secure_password_2026@postgres:5432/vptu_copilot_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: vptu_redis_pass_2026
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: vptu_minio_admin
+      MINIO_ROOT_PASSWORD: vptu_minio_secret_key_2026
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # 6. Next.js 15 Modern Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vptu_frontend
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      BACKEND_INTERNAL_URL: http://backend:8000
+      NEXT_PUBLIC_API_URL: /api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  # 7. Nginx High-Performance Reverse Proxy & WebSocket Gateway
+  nginx:
+    image: nginx:alpine
+    container_name: vptu_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+      - frontend
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

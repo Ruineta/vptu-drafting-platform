@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from backend.app.models.entities import (
     Task, TaskMember, Document, DocumentSection, SectionPermission,
-    Comment, FeedbackItem, ComplianceReport, DossierPackage, User
+    Comment, FeedbackItem, DossierPackage, User
 )
 from backend.app.core.errors import GuardFailedError, InvalidTransitionError, ForbiddenActionError
 from backend.app.services.audit_logger import AuditLogger
@@ -88,26 +88,12 @@ class WorkflowService:
             "to_gate": "READY_TO_SIGN",
             "actor": "LEAD_AUTHOR"
         },
-        "SUBMIT_COMPLIANCE": {
+        "RETURN_V2": {
             "from_state": "V2_REVISING",
-            "from_gate": "NONE",
-            "to_state": "V2_REVISING",
-            "to_gate": "COMPLIANCE_REVIEW",
-            "actor": "LEAD_AUTHOR"
-        },
-        "RETURN_COMPLIANCE": {
-            "from_state": "V2_REVISING",
-            "from_gate": "COMPLIANCE_REVIEW",
+            "from_gate": "READY_TO_SIGN",
             "to_state": "V2_REVISING",
             "to_gate": "NONE",
-            "actor": "CLERK"
-        },
-        "PASS_COMPLIANCE": {
-            "from_state": "V2_REVISING",
-            "from_gate": "COMPLIANCE_REVIEW",
-            "to_state": "V2_REVISING",
-            "to_gate": "READY_TO_SIGN",
-            "actor": "CLERK"
+            "actor": "LEADER"
         },
         "REQUEST_REDRAFT": {
             "from_state": "V2_REVISING",
@@ -190,7 +176,7 @@ class WorkflowService:
     ) -> List[str]:
         failed = []
 
-        if action in ("RETURN_OUTLINE", "REOPEN_OUTLINE", "RETURN_V1", "RETURN_COMPLIANCE", "REQUEST_REDRAFT"):
+        if action in ("RETURN_OUTLINE", "REOPEN_OUTLINE", "RETURN_V1", "RETURN_V2", "REQUEST_REDRAFT"):
             if not note or not note.strip():
                 failed.append("Bắt buộc phải nhập lý do/ghi chú khi trả lại hoặc mở lại hồ sơ")
 
@@ -264,27 +250,6 @@ class WorkflowService:
                 if fb.resolution == "PENDING":
                     failed.append(f"Ý kiến góp ý '{fb.content[:40]}...' chưa được tiếp thu hoặc giải trình")
 
-        elif action == "SUBMIT_COMPLIANCE":
-            # Guard: Mọi FeedbackItem đã được ghi nhận trạng thái tiếp thu/giải trình
-            q_fb = select(FeedbackItem).where(FeedbackItem.task_id == task.id)
-            res_fb = await db.execute(q_fb)
-            feedbacks = res_fb.scalars().all()
-            for fb in feedbacks:
-                if fb.resolution == "PENDING":
-                    failed.append(f"Ý kiến phản biện '{fb.content[:30]}...' chưa được tiếp thu/giải trình")
-
-        elif action == "PASS_COMPLIANCE":
-            # Guard: Báo cáo Linter mới nhất error_count = 0
-            q_rep = select(ComplianceReport).where(
-                ComplianceReport.task_id == task.id
-            ).order_by(ComplianceReport.created_at.desc())
-            res_rep = await db.execute(q_rep)
-            latest_rep = res_rep.scalars().first()
-            if not latest_rep:
-                failed.append("Văn bản chưa được chạy thẩm tra thể thức Hướng dẫn 05")
-            elif latest_rep.error_count > 0:
-                failed.append(f"Văn bản còn {latest_rep.error_count} lỗi thể chế nghiêm trọng chưa đạt chuẩn")
-
         return failed
 
     @staticmethod
@@ -306,21 +271,22 @@ class WorkflowService:
             task.is_baseline_locked = False
 
         elif action == "START_DRAFTING":
-            # Khởi tạo khung tài liệu TO_TRINH rỗng (0 đề mục) để Chuyên viên chủ trì chủ động tạo Tờ trình kèm theo
-            q_tt = select(Document).where(Document.task_id == task.id, Document.kind == "TO_TRINH", Document.version == "V1")
-            res_tt = await db.execute(q_tt)
-            if not res_tt.scalar_one_or_none():
-                doc_tt = Document(
-                    id=f"doc-tt-v1-{uuid.uuid4().hex[:6]}",
-                    task_id=task.id,
-                    kind="TO_TRINH",
-                    version="V1",
-                    title=f"Tờ trình về việc ban hành {task.title}",
-                    is_frozen=False,
-                    created_at=datetime.utcnow()
-                )
-                db.add(doc_tt)
-                await db.flush()
+            # Chỉ khởi tạo khung TO_TRINH kèm theo khi văn bản chính không phải là Tờ trình
+            if task.document_type != "TO_TRINH":
+                q_tt = select(Document).where(Document.task_id == task.id, Document.kind == "TO_TRINH", Document.version == "V1")
+                res_tt = await db.execute(q_tt)
+                if not res_tt.scalar_one_or_none():
+                    doc_tt = Document(
+                        id=f"doc-tt-v1-{uuid.uuid4().hex[:6]}",
+                        task_id=task.id,
+                        kind="TO_TRINH",
+                        version="V1",
+                        title=f"Tờ trình về việc ban hành {task.title}",
+                        is_frozen=False,
+                        created_at=datetime.utcnow()
+                    )
+                    db.add(doc_tt)
+                    await db.flush()
 
         elif action == "SUBMIT_V1":
             await SectionLockManager.release_all()
@@ -331,6 +297,10 @@ class WorkflowService:
             res_v1 = await db.execute(q_v1)
             for d in res_v1.scalars().all():
                 d.is_frozen = False
+            # Lưu thời hạn lấy ý kiến để kiểm soát đóng quyền tạo góp ý mới khi quá hạn
+            raw_deadline = p.get("feedback_deadline")
+            if raw_deadline:
+                task.feedback_deadline = WorkflowService._parse_deadline(str(raw_deadline))
             # Thêm REVIEWERs
             reviewer_ids = p.get("reviewer_ids", [])
             for rid in reviewer_ids:
@@ -353,29 +323,30 @@ class WorkflowService:
             if action == "SUBMIT_V2":
                 await SectionLockManager.release_all()
 
-        elif action == "SUBMIT_COMPLIANCE":
-            await SectionLockManager.release_all()
-
         elif action == "REQUEST_REDRAFT":
-            # Mở băng V1
+            # Mở băng V1, xóa hạn lấy ý kiến cũ và trả liên kết Comment/FeedbackItem về V1
+            task.feedback_deadline = None
             q_v1 = select(Document).where(Document.task_id == task.id, Document.version == "V1")
-            res_v1 = await db.execute(q_v1)
-            for d in res_v1.scalars().all():
+            v1_docs = (await db.execute(q_v1)).scalars().all()
+            for d in v1_docs:
                 d.is_frozen = False
+            await WorkflowService._relink_feedback_to_version(db, task.id, target_version="V1")
 
         elif action == "SIGN_PACKAGE":
-            # Đóng băng V2
-            q_v2 = select(Document).where(Document.task_id == task.id, Document.version == "V2")
-            res_v2 = await db.execute(q_v2)
-            for d in res_v2.scalars().all():
+            # Đóng băng toàn bộ tài liệu (V1 & V2, Dự thảo & Tờ trình) khi đã phê duyệt đóng gói
+            q_all_docs = select(Document).where(Document.task_id == task.id)
+            for d in (await db.execute(q_all_docs)).scalars().all():
                 d.is_frozen = True
 
             items_list = [
-                {"code": "DU_THAO_V2", "title": f"Dự thảo V2 - {task.title}", "signed": True},
-                {"code": "TO_TRINH", "title": f"Tờ trình - {task.title}", "signed": True},
+                {"code": "DU_THAO_V2", "title": f"Dự thảo hoàn thiện - {task.title}", "signed": True},
+            ]
+            if task.document_type != "TO_TRINH":
+                items_list.append({"code": "TO_TRINH", "title": f"Tờ trình - {task.title}", "signed": True})
+            items_list.extend([
                 {"code": "BANG_GIAI_TRINH", "title": "Bảng tổng hợp tiếp thu - giải trình", "signed": True},
                 {"code": "TAI_LIEU_LIEN_QUAN", "title": "Danh mục tài liệu liên quan", "signed": True}
-            ]
+            ])
             raw_hash_data = f"{task.id}-{user.id}-{datetime.utcnow().isoformat()}"
             checksum = hashlib.sha256(raw_hash_data.encode('utf-8')).hexdigest()
 
@@ -390,8 +361,49 @@ class WorkflowService:
             db.add(pkg)
 
     @staticmethod
+    def _parse_deadline(raw_deadline: str) -> Optional[datetime]:
+        """Parse ngày/giờ hạn lấy ý kiến về datetime naive UTC (nếu chỉ truyền YYYY-MM-DD thì lấy cuối ngày)."""
+        val = (raw_deadline or "").strip()
+        if not val:
+            return None
+        try:
+            if len(val) == 10 and val[4] == "-" and val[7] == "-":
+                return datetime.fromisoformat(f"{val}T23:59:59")
+            dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.replace(tzinfo=None)
+            return dt
+        except Exception:
+            return None
+
+    @staticmethod
+    async def _relink_feedback_to_version(db: AsyncSession, task_id: str, target_version: str = "V1"):
+        """Chuyển liên kết section_id của Comment & FeedbackItem về đúng đề mục của version mục tiêu (khớp theo code)."""
+        q_target_docs = select(Document).where(Document.task_id == task_id, Document.version == target_version)
+        target_docs = (await db.execute(q_target_docs)).scalars().all()
+        if not target_docs:
+            return
+        code_to_target_sec = {}
+        for doc in target_docs:
+            q_s = select(DocumentSection).where(DocumentSection.document_id == doc.id)
+            for s in (await db.execute(q_s)).scalars().all():
+                code_to_target_sec[(doc.kind, s.code)] = s.id
+
+        q_all_docs = select(Document).where(Document.task_id == task_id)
+        doc_kind_map = {d.id: d.kind for d in (await db.execute(q_all_docs)).scalars().all()}
+        q_all_secs = select(DocumentSection).where(DocumentSection.document_id.in_(list(doc_kind_map.keys())))
+        sec_info_map = {s.id: (doc_kind_map[s.document_id], s.code) for s in (await db.execute(q_all_secs)).scalars().all()}
+
+        for model in (Comment, FeedbackItem):
+            q_items = select(model).where(model.task_id == task_id)
+            for item in (await db.execute(q_items)).scalars().all():
+                info = sec_info_map.get(item.section_id)
+                if info and info in code_to_target_sec:
+                    item.section_id = code_to_target_sec[info]
+
+    @staticmethod
     async def _clone_v1_to_v2_if_needed(db: AsyncSession, task: Task, user: User):
-        """Nhân bản tài liệu V1 sang V2 nếu chưa có và chuyển tiếp toàn bộ liên kết Comment, FeedbackItem, SectionPermission."""
+        """Nhân bản hoặc đồng bộ cập nhật tài liệu V1 sang V2 và chuyển tiếp liên kết Comment, FeedbackItem, SectionPermission."""
         q_v1_docs = select(Document).where(Document.task_id == task.id, Document.version == "V1")
         res_docs = await db.execute(q_v1_docs)
         for v1_doc in res_docs.scalars().all():
@@ -400,7 +412,57 @@ class WorkflowService:
                 Document.kind == v1_doc.kind,
                 Document.version == "V2"
             )
-            if (await db.execute(q_existing_v2)).scalar_one_or_none():
+            existing_v2 = (await db.execute(q_existing_v2)).scalar_one_or_none()
+            q_secs = select(DocumentSection).where(DocumentSection.document_id == v1_doc.id).order_by(DocumentSection.order_index)
+            v1_secs = (await db.execute(q_secs)).scalars().all()
+
+            if existing_v2:
+                # Nếu V2 đã tồn tại (do quay lại vòng 2 qua REQUEST_REDRAFT), đồng bộ lại nội dung mới nhất từ V1
+                existing_v2.is_frozen = False
+                q_v2_secs = select(DocumentSection).where(DocumentSection.document_id == existing_v2.id)
+                v2_secs_by_code = {vs.code: vs for vs in (await db.execute(q_v2_secs)).scalars().all()}
+                seen_v2_codes = set()
+
+                for s in v1_secs:
+                    seen_v2_codes.add(s.code)
+                    if s.code in v2_secs_by_code:
+                        vs = v2_secs_by_code[s.code]
+                        vs.title = s.title
+                        vs.description = s.description
+                        vs.order_index = s.order_index
+                        vs.assignee_user_id = s.assignee_user_id
+                        if vs.content_html != s.content_html:
+                            vs.content_html = s.content_html
+                            vs.yjs_state = s.yjs_state
+                            vs.version_no += 1
+                            vs.updated_by = user.id
+                            vs.updated_at = datetime.utcnow()
+                        target_sec_id = vs.id
+                    else:
+                        new_sec = DocumentSection(
+                            id=f"sec-v2-{uuid.uuid4().hex[:6]}",
+                            document_id=existing_v2.id,
+                            code=s.code,
+                            title=s.title,
+                            description=s.description,
+                            order_index=s.order_index,
+                            assignee_user_id=s.assignee_user_id,
+                            content_html=s.content_html,
+                            yjs_state=s.yjs_state,
+                            version_no=1,
+                            updated_by=user.id,
+                            updated_at=datetime.utcnow()
+                        )
+                        db.add(new_sec)
+                        await db.flush()
+                        target_sec_id = new_sec.id
+
+                    q_cmts = select(Comment).where(Comment.section_id == s.id)
+                    for cmt in (await db.execute(q_cmts)).scalars().all():
+                        cmt.section_id = target_sec_id
+                    q_fbs = select(FeedbackItem).where(FeedbackItem.section_id == s.id)
+                    for fb in (await db.execute(q_fbs)).scalars().all():
+                        fb.section_id = target_sec_id
                 continue
 
             v2_doc = Document(
@@ -415,9 +477,7 @@ class WorkflowService:
             db.add(v2_doc)
             await db.flush()
 
-            q_secs = select(DocumentSection).where(DocumentSection.document_id == v1_doc.id).order_by(DocumentSection.order_index)
-            res_secs = await db.execute(q_secs)
-            for s in res_secs.scalars().all():
+            for s in v1_secs:
                 new_sec = DocumentSection(
                     id=f"sec-v2-{uuid.uuid4().hex[:6]}",
                     document_id=v2_doc.id,
@@ -427,6 +487,7 @@ class WorkflowService:
                     order_index=s.order_index,
                     assignee_user_id=s.assignee_user_id,
                     content_html=s.content_html,
+                    yjs_state=s.yjs_state,
                     version_no=1,
                     updated_by=user.id,
                     updated_at=datetime.utcnow()

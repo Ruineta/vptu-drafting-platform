@@ -71,6 +71,7 @@ async def _ensure_column_migrations(conn):
         ("users", "authz_version", "INTEGER NOT NULL DEFAULT 1"),
         ("section_permissions", "granted_by", "VARCHAR(36)"),
         ("tasks", "outline_content", "TEXT"),
+        ("tasks", "feedback_deadline", "DATETIME" if dialect == "sqlite" else "TIMESTAMP"),
         ("document_sections", "yjs_state", "BLOB" if dialect == "sqlite" else "BYTEA"),
         ("section_revisions", "yjs_state", "BLOB" if dialect == "sqlite" else "BYTEA"),
     ]

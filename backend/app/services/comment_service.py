@@ -4,10 +4,10 @@ from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.models.entities import (
-    Comment, AIDiffSuggestion, DocumentSection, Task, User, FeedbackItem
+    Comment, DocumentSection, Task, User, FeedbackItem
 )
 from backend.app.schemas.schemas import (
-    CommentDTO, CommentCreateRequest, CommentResolveRequest, SuggestionDTO, DiffOp, CitationItem, UserRef
+    CommentDTO, CommentCreateRequest, CommentResolveRequest, UserRef
 )
 from backend.app.services.permission_service import PermissionService
 from backend.app.services.audit_logger import AuditLogger
@@ -70,6 +70,9 @@ class CommentService:
         allowed_actions = await PermissionService.get_allowed_actions(db, task, user)
         if "COMMENT" not in allowed_actions:
             raise ForbiddenActionError("Bạn không có quyền gửi góp ý phản biện ở giai đoạn này")
+
+        if req.parent_id is None and task.feedback_deadline and datetime.utcnow() > task.feedback_deadline:
+            raise ForbiddenActionError("Đã quá thời hạn lấy ý kiến góp ý, chức năng tạo góp ý mới đã được đóng")
 
         comment = Comment(
             id=f"cmt-{uuid.uuid4().hex[:6]}",
@@ -323,30 +326,6 @@ class CommentService:
         if task and current_user:
             can_resolve_flag = await PermissionService.can_resolve_section_comment(db, task, c.section_id, current_user)
 
-        # Latest AI Suggestion
-        q_sug = select(AIDiffSuggestion).where(AIDiffSuggestion.comment_id == c.id).order_by(AIDiffSuggestion.id.desc())
-        res_sug = await db.execute(q_sug)
-        sug = res_sug.scalars().first()
-        sug_dto = None
-        if sug:
-            diff_ops_raw = sug.diff_ops or []
-            diff_ops = [DiffOp(op=d["op"], text=d["text"]) for d in diff_ops_raw]
-            citations_raw = sug.legal_citations or []
-            citations = [CitationItem(doc_number=ci["doc_number"], excerpt=ci["excerpt"], score=ci["score"]) for ci in citations_raw]
-            sug_dto = SuggestionDTO(
-                id=sug.id,
-                comment_id=sug.comment_id,
-                original_excerpt=sug.original_excerpt,
-                suggested_text=sug.suggested_text,
-                diff_ops=diff_ops,
-                justification=sug.justification,
-                legal_citations=citations,
-                confidence=sug.confidence,
-                nli_passed=sug.nli_passed,
-                decision=sug.decision,
-                final_text=sug.final_text
-            )
-
         return CommentDTO(
             id=c.id,
             section_id=c.section_id,
@@ -364,5 +343,5 @@ class CommentService:
             revised_text=revised_val,
             can_resolve=can_resolve_flag,
             replies=replies_dto,
-            latest_suggestion=sug_dto
+            latest_suggestion=None
         )

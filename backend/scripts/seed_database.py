@@ -9,7 +9,7 @@ from backend.app.core.database import AsyncSessionLocal, init_db
 from backend.app.core.security import hash_password
 from backend.app.models.entities import (
     Department, User, Task, TaskMember, ReferenceDocument, Document,
-    DocumentSection, SectionPermission, Comment, AIDiffSuggestion, FeedbackItem
+    DocumentSection, SectionPermission, Comment, FeedbackItem
 )
 from sqlalchemy import select
 
@@ -29,15 +29,14 @@ async def seed():
         dept_th = Department(id="dept-th", code="PHONG_TONG_HOP", name="Phòng Tổng hợp", is_internal=True)
         dept_kt = Department(id="dept-kt", code="PHONG_KINH_TE", name="Phòng Kinh tế", is_internal=True)
         dept_vx = Department(id="dept-vx", code="PHONG_VAN_XA", name="Phòng Văn hóa - Xã hội", is_internal=True)
-        dept_vt = Department(id="dept-vt", code="VAN_THU_LUU_TRU", name="Phòng Hành chính - Lưu trữ", is_internal=True)
         dept_cntt = Department(id="dept-cntt", code="TRUNG_TAM_CNTT", name="Trung tâm CNTT & Dữ liệu Đảng bộ", is_internal=True)
         dept_stc = Department(id="dept-stc", code="SO_TAI_CHINH", name="Sở Tài chính Hà Nội", is_internal=False)
 
-        session.add_all([dept_ld, dept_th, dept_kt, dept_vx, dept_vt, dept_cntt, dept_stc])
+        session.add_all([dept_ld, dept_th, dept_kt, dept_vx, dept_cntt, dept_stc])
         await session.flush()
 
-        print("2. Khởi tạo danh sách tài khoản cán bộ ban đầu...")
-        pwd = hash_password(os.getenv("INITIAL_SEED_PASSWORD", "Vptu@2026"))
+        print("2. Seed 7 Users chuẩn tài khoản demo (mật khẩu Vptu@2026)...")
+        pwd = hash_password("Vptu@2026")
 
         user_an = User(
             id="user-an", department_id="dept-ld", username="nguyenvanan", password_hash=pwd,
@@ -55,10 +54,6 @@ async def seed():
             id="user-lan", department_id="dept-vx", username="phamthulan", password_hash=pwd,
             full_name="Phạm Thu Lan", position_title="Chuyên viên", system_role="STAFF"
         )
-        user_mai = User(
-            id="user-mai", department_id="dept-vt", username="tranthimai", password_hash=pwd,
-            full_name="Trần Thị Mai", position_title="Cán bộ Văn thư - Cơ yếu", system_role="CLERK"
-        )
         user_bao = User(
             id="user-bao", department_id="dept-cntt", username="hoangquocbao", password_hash=pwd,
             full_name="Hoàng Quốc Bảo", position_title="Quản trị viên Hệ thống", system_role="ADMIN"
@@ -68,7 +63,7 @@ async def seed():
             full_name="Đỗ Minh Tuấn", position_title="Đại diện Sở Tài chính", system_role="STAFF"
         )
 
-        session.add_all([user_an, user_ha, user_nam, user_lan, user_mai, user_bao, user_tuan])
+        session.add_all([user_an, user_ha, user_nam, user_lan, user_bao, user_tuan])
         await session.flush()
 
         print("3. Seed 8 Tasks phủ toàn diện các trạng thái FSM...")
@@ -119,14 +114,14 @@ async def seed():
             leader_id="user-an", lead_author_id="user-nam",
             workflow_state="FEEDBACK_COLLECTED", pending_gate="NONE", is_baseline_locked=True
         )
-        # Hồ sơ 6: task-06 - V2_REVISING / COMPLIANCE_REVIEW
+        # Hồ sơ 6: task-06 - V2_REVISING / NONE
         t6 = Task(
             id="task-comp-review", task_code="NV-2026-KH-006",
             title="Quy định quản lý tài chính, tài sản công tại các cơ quan khối Đảng TP Hà Nội",
             document_type="QUY_DINH", assignment_ref="Luật Quản lý tài sản công",
             orientation_text="Thực hành tiết kiệm, chống lãng phí, công khai minh bạch.",
             leader_id="user-an", lead_author_id="user-nam",
-            workflow_state="V2_REVISING", pending_gate="COMPLIANCE_REVIEW", is_baseline_locked=True,
+            workflow_state="V2_REVISING", pending_gate="NONE", is_baseline_locked=True,
             v2_synced_at=datetime.utcnow()
         )
         # Hồ sơ 7: task-07 - V2_FINALIZED / NONE (Kho lưu trữ)
@@ -263,7 +258,7 @@ async def seed():
         p2 = SectionPermission(section_id=sec3.id, user_id="user-tuan", permission="COMMENT")
         session.add_all([p1, p2])
 
-        print("8. Seed Comments và AI Suggestion...")
+        print("8. Seed Comments...")
         c1 = Comment(
             id="cmt-088-01", task_id=task_088.id, section_id=sec3.id, author_id="user-tuan",
             anchor_text="45.000 tỷ đồng bao gồm mua sắm máy quét tài liệu mới cho toàn bộ các xã, phường",
@@ -273,23 +268,6 @@ async def seed():
         )
         session.add(c1)
         await session.flush()
-
-        sug1 = AIDiffSuggestion(
-            id="sug-088-01", comment_id=c1.id,
-            original_excerpt="45.000 tỷ đồng bao gồm mua sắm máy quét tài liệu mới cho toàn bộ các xã, phường",
-            suggested_text="42.500 tỷ đồng và tận dụng trang thiết bị hiện có tại các cơ sở, triệt để thực hành tiết kiệm theo quy định",
-            diff_ops=[
-                {"op": "DELETE", "text": "45.000"},
-                {"op": "INSERT", "text": "42.500"},
-                {"op": "EQUAL", "text": " tỷ đồng "},
-                {"op": "DELETE", "text": "bao gồm mua sắm máy quét tài liệu mới cho toàn bộ các xã, phường"},
-                {"op": "INSERT", "text": "và tận dụng trang thiết bị hiện có tại các cơ sở, triệt để thực hành tiết kiệm theo quy định"}
-            ],
-            justification="Đã cập nhật mức kinh phí 42.500 tỷ đồng theo định hướng tiết kiệm ngân sách của Thành ủy.",
-            legal_citations=[{"doc_number": "399-QĐ/TW", "excerpt": "Quy định về nguyên tắc quản lý và thực hành tiết kiệm.", "score": 0.96}],
-            confidence=0.96, nli_passed=True, decision="PENDING"
-        )
-        session.add(sug1)
 
         print("9. Seed FeedbackItems (có cặp xung đột cùng conflict_group)...")
         fb1 = FeedbackItem(

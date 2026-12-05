@@ -22,11 +22,8 @@ from backend.app.api.v1.outline import router as outline_router
 from backend.app.api.v1.references import router as references_router
 from backend.app.api.v1.sections import router as sections_router
 from backend.app.api.v1.comments import router as comments_router
-from backend.app.api.v1.copilot import router as copilot_router
 from backend.app.api.v1.feedback import router as feedback_router
-from backend.app.api.v1.compliance import router as compliance_router
 from backend.app.api.v1.package import router as package_router
-from backend.app.api.v1.legal import router as legal_router
 from backend.app.api.v1.users import router as users_router
 from backend.app.api.v1.admin import router as admin_router
 
@@ -43,7 +40,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description="Backend API hỗ trợ xây dựng dự thảo văn bản, khóa mềm đề mục, phản biện comment và thẩm tra thể chế",
+    description="Nền tảng cộng tác soạn thảo số hỗ trợ xây dựng dự thảo văn bản tại Văn phòng Thành ủy Hà Nội",
     version="2.0.0",
     lifespan=lifespan
 )
@@ -66,11 +63,8 @@ app.include_router(outline_router, prefix=settings.API_V1_PREFIX)
 app.include_router(references_router, prefix=settings.API_V1_PREFIX)
 app.include_router(sections_router, prefix=settings.API_V1_PREFIX)
 app.include_router(comments_router, prefix=settings.API_V1_PREFIX)
-app.include_router(copilot_router, prefix=settings.API_V1_PREFIX)
 app.include_router(feedback_router, prefix=settings.API_V1_PREFIX)
-app.include_router(compliance_router, prefix=settings.API_V1_PREFIX)
 app.include_router(package_router, prefix=settings.API_V1_PREFIX)
-app.include_router(legal_router, prefix=settings.API_V1_PREFIX)
 app.include_router(users_router, prefix=settings.API_V1_PREFIX)
 app.include_router(admin_router, prefix=settings.API_V1_PREFIX)
 
@@ -96,7 +90,7 @@ async def get_archive_alias(
 async def health_check():
     return {
         "status": "HEALTHY",
-        "service": "VPTU AI Copilot Core Backend (ITSS - MVC Architecture)",
+        "service": "Nền tảng cộng tác soạn thảo số (ITSS - MVC Architecture)",
         "version": "2.0.0",
         "agency": "Văn phòng Thành ủy Hà Nội",
         "author": "Chu Đình Hà - 20225712"

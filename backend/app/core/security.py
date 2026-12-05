@@ -39,7 +39,6 @@ ROLE_SCOPES: Dict[str, Tuple[str, ...]] = {
         "task:create",
         "task:approve",
         "comment:write",
-        "conflict:adjudicate",
         "package:sign",
         "archive:read",
     ),
@@ -48,11 +47,6 @@ ROLE_SCOPES: Dict[str, Tuple[str, ...]] = {
         "task:create",
         "draft:edit",
         "comment:write",
-        "archive:read",
-    ),
-    "CLERK": (
-        "task:read",
-        "compliance:review",
         "archive:read",
     ),
 }

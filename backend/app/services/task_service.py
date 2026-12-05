@@ -30,6 +30,16 @@ class TaskService:
 
         if scope == "archive":
             query = query.where(Task.workflow_state == "V2_FINALIZED")
+            # Đơn vị phối hợp bên ngoài chỉ xem được hồ sơ lưu trữ mà mình từng tham gia
+            if user.system_role != "ADMIN" and user.department and not user.department.is_internal:
+                member_task_ids = select(TaskMember.task_id).where(TaskMember.user_id == user.id)
+                query = query.where(
+                    or_(
+                        Task.leader_id == user.id,
+                        Task.lead_author_id == user.id,
+                        Task.id.in_(member_task_ids),
+                    )
+                )
         elif user.system_role != "ADMIN":
             # mine: user is leader, lead_author, or member
             member_task_ids = select(TaskMember.task_id).where(TaskMember.user_id == user.id)
@@ -38,7 +48,6 @@ class TaskService:
                     Task.leader_id == user.id,
                     Task.lead_author_id == user.id,
                     Task.id.in_(member_task_ids),
-                    and_(user.system_role == "CLERK", Task.pending_gate == "COMPLIANCE_REVIEW")
                 )
             )
 
@@ -151,6 +160,7 @@ class TaskService:
             workflow_state=task.workflow_state,
             pending_gate=task.pending_gate,
             deadline=task.deadline.isoformat() if task.deadline else None,
+            feedback_deadline=task.feedback_deadline.isoformat() if task.feedback_deadline else None,
             leader=summary.leader,
             lead_author=summary.lead_author,
             my_task_role=summary.my_task_role,
@@ -203,8 +213,23 @@ class TaskService:
             except Exception:
                 deadline_dt = None
 
+        doc_type_codes = {
+            "KE_HOACH": "KH",
+            "NGHI_QUYET": "NQ",
+            "CHI_THI": "CT",
+            "QUY_DINH": "QDI",
+            "QUY_CHE": "QC",
+            "DE_AN": "DA",
+            "TO_TRINH": "TTR",
+            "BAO_CAO": "BC",
+            "THONG_BAO": "TB",
+            "THONG_TRI": "TT",
+            "QUYET_DINH": "QD",
+            "KET_LUAN": "KL",
+        }
+        short_doc_code = doc_type_codes.get((req.document_type or "").upper(), "VB")
         new_task_id = f"task-{uuid.uuid4().hex[:8]}"
-        task_code = f"NV-{datetime.utcnow().year}-KH-{uuid.uuid4().hex[:4].upper()}"
+        task_code = f"NV-{datetime.utcnow().year}-{short_doc_code}-{uuid.uuid4().hex[:4].upper()}"
 
         task = Task(
             id=new_task_id,
@@ -407,6 +432,7 @@ class TaskService:
             workflow_state=task.workflow_state,
             pending_gate=task.pending_gate,
             deadline=task.deadline.isoformat() if task.deadline else None,
+            feedback_deadline=task.feedback_deadline.isoformat() if task.feedback_deadline else None,
             leader=leader_ref,
             lead_author=lead_author_ref,
             my_task_role=my_role,

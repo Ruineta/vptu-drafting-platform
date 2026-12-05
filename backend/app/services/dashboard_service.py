@@ -27,7 +27,6 @@ class DashboardService:
                 Task.leader_id == user.id,
                 Task.lead_author_id == user.id,
                 Task.id.in_(member_task_ids),
-                and_(user.system_role == "CLERK", Task.pending_gate == "COMPLIANCE_REVIEW")
             )
         ).order_by(Task.updated_at.desc())
 
