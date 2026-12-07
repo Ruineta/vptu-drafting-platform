@@ -4,7 +4,14 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserDTO } from '@/lib/types';
 import { authApi } from '@/lib/api';
-import { AUTH_REFRESHED_EVENT } from '@/lib/api/client';
+import {
+  AUTH_REFRESHED_EVENT,
+  SINGLE_ACCOUNT_PER_DEVICE,
+  clearStoredAuth,
+  getStoredRefreshToken,
+  getStoredToken,
+  setStoredAuth,
+} from '@/lib/api/client';
 
 interface AuthContextType {
   user: UserDTO | null;
@@ -37,11 +44,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
 
-    const savedToken = localStorage.getItem('token');
+    const handleStorageSync = (ev: StorageEvent) => {
+      if (SINGLE_ACCOUNT_PER_DEVICE && ev.key === 'token' && !ev.newValue) {
+        setToken(null);
+        setUser(null);
+        router.push('/login');
+      }
+    };
+    if (SINGLE_ACCOUNT_PER_DEVICE) {
+      window.addEventListener('storage', handleStorageSync);
+    }
+
+    const savedToken = getStoredToken();
     if (!savedToken) {
       setIsLoading(false);
       return () => {
         window.removeEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
+        if (SINGLE_ACCOUNT_PER_DEVICE) {
+          window.removeEventListener('storage', handleStorageSync);
+        }
       };
     }
 
@@ -50,11 +71,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .getMe()
       .then((userData) => {
         setUser(userData);
-        localStorage.setItem('user', JSON.stringify(userData));
+        setStoredAuth(savedToken, userData);
       })
       .catch(() => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
+        clearStoredAuth();
         setToken(null);
         setUser(null);
       })
@@ -64,15 +84,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       window.removeEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
+      if (SINGLE_ACCOUNT_PER_DEVICE) {
+        window.removeEventListener('storage', handleStorageSync);
+      }
     };
-  }, []);
+  }, [router]);
 
   const login = async (username: string, password: string, forceLogin = false) => {
     setIsLoading(true);
     try {
       const res = await authApi.login({ username, password, force_login: forceLogin });
-      localStorage.setItem('token', res.access_token);
-      localStorage.setItem('user', JSON.stringify(res.user));
+      setStoredAuth(res.access_token, res.user, res.refresh_token);
       setToken(res.access_token);
       setUser(res.user);
       return res.user;
@@ -83,12 +105,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
-      await authApi.logout();
+      await authApi.logout(SINGLE_ACCOUNT_PER_DEVICE ? undefined : getStoredRefreshToken());
     } catch {
       // Vẫn xóa trạng thái cục bộ ngay cả khi token đã hết hạn
     }
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearStoredAuth();
     setToken(null);
     setUser(null);
     router.push('/login');
@@ -98,7 +119,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const userData = await authApi.getMe();
       setUser(userData);
-      localStorage.setItem('user', JSON.stringify(userData));
+      const currentToken = getStoredToken();
+      if (currentToken) {
+        setStoredAuth(currentToken, userData);
+      }
     } catch {
       // ignore
     }

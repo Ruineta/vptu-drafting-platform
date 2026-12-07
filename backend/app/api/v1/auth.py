@@ -83,12 +83,14 @@ def _clear_refresh_cookie(response: Response) -> None:
 @router.post("/login", response_model=LoginResponse)
 async def login(
     req: LoginRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
     """
     UC00: Đăng nhập, phát hành Access Token ngắn hạn + Refresh Token trong HttpOnly Cookie.
-    Khóa 1 tài khoản tối đa 1 phiên đang hoạt động; chặn đăng nhập từ thiết bị khác kèm cảnh báo (409).
+    Khi SINGLE_ACCOUNT_PER_DEVICE=True: khóa 1 tài khoản/1 thiết bị (409 DEVICE_ALREADY_LOGGED_IN & SESSION_ALREADY_ACTIVE).
+    Khi SINGLE_ACCOUNT_PER_DEVICE=False: cho phép đăng nhập nhiều tài khoản/nhiều tab trên cùng 1 máy.
     """
     q = select(User).options(selectinload(User.department)).where(User.username == req.username)
     if db.bind and db.bind.dialect.name != "sqlite":
@@ -123,37 +125,77 @@ async def login(
     )
     await db.flush()
 
-    active_res = await db.execute(
-        select(UserSession)
-        .where(UserSession.user_id == user.id, UserSession.is_revoked == False)
-        .order_by(UserSession.created_at.desc())
-    )
-    active_session = active_res.scalars().first()
+    active_session = None
+    if settings.SINGLE_ACCOUNT_PER_DEVICE:
+        existing_cookie = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+        if existing_cookie:
+            cookie_hash = hash_refresh_token(existing_cookie)
+            dev_res = await db.execute(
+                select(UserSession)
+                .options(selectinload(UserSession.user))
+                .where(
+                    UserSession.refresh_token_hash == cookie_hash,
+                    UserSession.is_revoked == False,
+                    UserSession.expires_at > now,
+                    UserSession.last_used_at >= idle_cutoff,
+                )
+            )
+            device_session = dev_res.scalar_one_or_none()
+            if device_session and device_session.user_id != user.id:
+                active_user = device_session.user
+                active_username = active_user.username if active_user else device_session.user_id
+                active_full_name = active_user.full_name if active_user else active_username
+                await AuditLogger.log(
+                    db=db,
+                    user_id=user.id,
+                    user_name=user.full_name,
+                    action="DEVICE_LOGIN_BLOCKED",
+                    entity="UserSession",
+                    entity_id=device_session.id,
+                    detail={"active_user_id": device_session.user_id, "attempted_user_id": user.id},
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "DEVICE_ALREADY_LOGGED_IN",
+                        "message": f"Thiết bị này đang đăng nhập tài khoản {active_full_name} ({active_username}). Vui lòng đăng xuất tài khoản hiện tại trước khi đăng nhập tài khoản khác.",
+                        "active_username": active_username,
+                        "active_full_name": active_full_name,
+                    },
+                )
 
-    if active_session:
-        if not req.force_login:
-            await AuditLogger.log(
-                db=db,
-                user_id=user.id,
-                user_name=user.full_name,
-                action="LOGIN_CONFLICT",
-                entity="UserSession",
-                entity_id=active_session.id,
-                detail={"reason": "SESSION_ALREADY_ACTIVE"},
-            )
-            await db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "SESSION_ALREADY_ACTIVE",
-                    "message": "Tài khoản này đang được sử dụng trên một thiết bị khác. Vui lòng đăng xuất thiết bị kia hoặc xác nhận đăng nhập thay thế.",
-                    "active_since": active_session.created_at.isoformat(),
-                    "last_used_at": active_session.last_used_at.isoformat(),
-                },
-            )
-        # Người dùng xác nhận đăng xuất thiết bị cũ để tiếp tục
-        await revoke_user_sessions(db, user.id, reason="REPLACED_BY_NEW_LOGIN")
-        await bump_user_authz_version(db, user.id)
+        active_res = await db.execute(
+            select(UserSession)
+            .where(UserSession.user_id == user.id, UserSession.is_revoked == False)
+            .order_by(UserSession.created_at.desc())
+        )
+        active_session = active_res.scalars().first()
+
+        if active_session:
+            if not req.force_login:
+                await AuditLogger.log(
+                    db=db,
+                    user_id=user.id,
+                    user_name=user.full_name,
+                    action="LOGIN_CONFLICT",
+                    entity="UserSession",
+                    entity_id=active_session.id,
+                    detail={"reason": "SESSION_ALREADY_ACTIVE"},
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "SESSION_ALREADY_ACTIVE",
+                        "message": "Tài khoản này đang được sử dụng trên một thiết bị khác. Vui lòng đăng xuất thiết bị kia hoặc xác nhận đăng nhập thay thế.",
+                        "active_since": active_session.created_at.isoformat(),
+                        "last_used_at": active_session.last_used_at.isoformat(),
+                    },
+                )
+            # Người dùng xác nhận đăng xuất thiết bị cũ để tiếp tục
+            await revoke_user_sessions(db, user.id, reason="REPLACED_BY_NEW_LOGIN")
+            await bump_user_authz_version(db, user.id)
 
     raw_refresh = generate_refresh_token()
     session_id = str(uuid.uuid4())
@@ -202,6 +244,7 @@ async def login(
         access_token=access_token,
         token_type="bearer",
         expires_in=expires_in,
+        refresh_token=(None if settings.SINGLE_ACCOUNT_PER_DEVICE else raw_refresh),
         scopes=user_dto.scopes,
         user=user_dto,
     )
@@ -215,9 +258,11 @@ async def refresh_session(
     db: AsyncSession = Depends(get_db),
 ):
     #RTR: Cấp cặp Access - Refresh mới, ngăn chặn trường hợp sử dụng token cũ
-    raw_refresh = request.cookies.get(settings.REFRESH_COOKIE_NAME) or (req.refresh_token if req else None)
+    body_refresh = req.refresh_token if (req and req.refresh_token) else None
+    raw_refresh = body_refresh or request.cookies.get(settings.REFRESH_COOKIE_NAME)
     if not raw_refresh:
-        _clear_refresh_cookie(response)
+        if not body_refresh:
+            _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "REFRESH_TOKEN_MISSING", "message": "Không tìm thấy Refresh Token hợp lệ"},
@@ -228,7 +273,8 @@ async def refresh_session(
     session_row = res.scalar_one_or_none()
 
     if not session_row:
-        _clear_refresh_cookie(response)
+        if not body_refresh:
+            _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_REFRESH_TOKEN", "message": "Phiên làm việc không tồn tại hoặc không hợp lệ"},
@@ -255,13 +301,15 @@ async def refresh_session(
                 detail={"family_id": session_row.family_id},
             )
             await db.commit()
-            _clear_refresh_cookie(response)
+            if not body_refresh:
+                _clear_refresh_cookie(response)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": "TOKEN_REUSE_DETECTED", "message": "Phát hiện tái sử dụng phiên bất thường, toàn bộ phiên đã bị thu hồi"},
             )
 
-        _clear_refresh_cookie(response)
+        if not body_refresh:
+            _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "SESSION_REVOKED", "message": "Phiên đăng nhập này đã bị thu hồi hoặc thay thế trên thiết bị khác"},
@@ -274,7 +322,8 @@ async def refresh_session(
         session_row.revoked_reason = "SESSION_EXPIRED"
         session_row.revoked_at = now
         await db.commit()
-        _clear_refresh_cookie(response)
+        if not body_refresh:
+            _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "SESSION_EXPIRED", "message": "Phiên làm việc đã hết hạn hoặc quá thời gian nhàn rỗi"},
@@ -287,7 +336,8 @@ async def refresh_session(
     if not user or not user.is_active:
         await revoke_user_sessions(db, session_row.user_id, reason="USER_INACTIVE") # Tài khoản không hoạt động
         await db.commit()
-        _clear_refresh_cookie(response)
+        if not body_refresh:
+            _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "UNAUTHENTICATED", "message": "Tài khoản không tồn tại hoặc đã bị khóa"},
@@ -317,13 +367,15 @@ async def refresh_session(
 
     access_token, _, expires_in = create_user_access_token(user, session_id=new_session_id)
     await token_store.set_authz_version(user.id, int(getattr(user, "authz_version", 1) or 1))
-    _set_refresh_cookie(response, new_raw_refresh)
+    if settings.SINGLE_ACCOUNT_PER_DEVICE or not body_refresh:
+        _set_refresh_cookie(response, new_raw_refresh)
 
     user_dto = _to_user_dto(user)
     return LoginResponse(
         access_token=access_token,
         token_type="bearer",
         expires_in=expires_in,
+        refresh_token=(new_raw_refresh if not settings.SINGLE_ACCOUNT_PER_DEVICE else None),
         scopes=user_dto.scopes,
         user=user_dto,
     )
@@ -356,7 +408,8 @@ async def logout(
             pass
     
     # Xoá phiên
-    raw_refresh = request.cookies.get(settings.REFRESH_COOKIE_NAME) or (req.refresh_token if req else None)
+    body_refresh = req.refresh_token if (req and req.refresh_token) else None
+    raw_refresh = body_refresh or request.cookies.get(settings.REFRESH_COOKIE_NAME)
     if raw_refresh:
         token_hash = hash_refresh_token(raw_refresh)
         res = await db.execute(select(UserSession).where(UserSession.refresh_token_hash == token_hash))
@@ -388,7 +441,8 @@ async def logout(
             entity_id=sid_from_token or actor_id,
         )
 
-    _clear_refresh_cookie(response)
+    if settings.SINGLE_ACCOUNT_PER_DEVICE or not body_refresh:
+        _clear_refresh_cookie(response)
     return LogoutResponse(revoked=True, message="Đã đăng xuất và thu hồi phiên làm việc")
 
 
@@ -458,6 +512,12 @@ async def list_my_sessions(
 @router.get("/myaccount", response_model=UserDTO, include_in_schema=False)
 async def get_me(current_user: User = Depends(get_current_user)):
     return _to_user_dto(current_user)
+
+
+@router.get("/policy")
+async def get_auth_policy():
+    """Trả về cấu hình chính sách đăng nhập hiện tại của hệ thống."""
+    return {"single_account_per_device": settings.SINGLE_ACCOUNT_PER_DEVICE}
 
 
 @router.get("/demo-accounts", response_model=List[DemoAccountDTO])

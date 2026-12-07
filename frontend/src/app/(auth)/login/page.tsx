@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { authApi } from '@/lib/api';
+import { SINGLE_ACCOUNT_PER_DEVICE } from '@/lib/api/client';
 import { DemoAccountDTO } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Lock, UserCheck, ArrowRight, AlertTriangle } from 'lucide-react';
@@ -74,12 +75,14 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [sessionConflict, setSessionConflict] = useState<string | null>(null);
+  const [deviceBlocked, setDeviceBlocked] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountDTO[]>([]);
 
-  const { login } = useAuth();
+  const { user, login, logout } = useAuth();
   const router = useRouter();
   const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+  const isLocalDeviceBlocked = SINGLE_ACCOUNT_PER_DEVICE && Boolean(user);
 
   useEffect(() => {
     if (isDemo) {
@@ -94,6 +97,9 @@ export default function LoginPage() {
   }, [isDemo]);
 
   const performLogin = async (forceLogin = false) => {
+    if (isLocalDeviceBlocked) {
+      return;
+    }
     if (!username || !password) {
       setError('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu');
       return;
@@ -103,20 +109,40 @@ export default function LoginPage() {
       setLoading(true);
       setError('');
       setSessionConflict(null);
-      const user = await login(username, password, forceLogin);
-      if (user.system_role === 'ADMIN') {
+      setDeviceBlocked(null);
+      const loggedInUser = await login(username, password, forceLogin);
+      if (loggedInUser.system_role === 'ADMIN') {
         router.push('/admin');
       } else {
         router.push('/');
       }
     } catch (err: any) {
-      if (err?.code === 'SESSION_ALREADY_ACTIVE' || err?.status === 409) {
+      if (err?.code === 'DEVICE_ALREADY_LOGGED_IN') {
+        setDeviceBlocked(
+          err.message || 'Thiết bị này đang đăng nhập một tài khoản khác. Vui lòng đăng xuất trước.'
+        );
+      } else if (err?.code === 'SESSION_ALREADY_ACTIVE' || err?.status === 409) {
         setSessionConflict(
           err.message || 'Tài khoản này đang được sử dụng trên một thiết bị khác.'
         );
       } else {
         setError(err.message || 'Tên đăng nhập hoặc mật khẩu không chính xác');
       }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogoutActiveDevice = async () => {
+    try {
+      setLoading(true);
+      if (user) {
+        await logout();
+      } else {
+        await authApi.logout();
+      }
+      setDeviceBlocked(null);
+      setError('');
     } finally {
       setLoading(false);
     }
@@ -223,6 +249,51 @@ export default function LoginPage() {
                 <span className="text-[11px] text-slate-400">Mật khẩu: Vptu@2026</span>
               </div>
 
+              {isLocalDeviceBlocked && user && (
+                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
+                  <div className="flex items-start gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      Thiết bị này đang đăng nhập tài khoản <strong>{user.full_name}</strong> ({user.username}). Vui lòng đăng xuất trước khi đăng nhập tài khoản khác.
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => router.push(user.system_role === 'ADMIN' ? '/admin' : '/')}
+                      className="flex-1 py-2 px-3 rounded-md bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs transition-colors"
+                    >
+                      Quay về Bàn làm việc
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={handleLogoutActiveDevice}
+                      className="flex-1 py-2 px-3 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors disabled:opacity-60"
+                    >
+                      Đăng xuất tài khoản hiện tại
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {deviceBlocked && !isLocalDeviceBlocked && (
+                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
+                  <div className="flex items-start gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{deviceBlocked}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleLogoutActiveDevice}
+                    className="w-full py-2 px-3 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors disabled:opacity-60"
+                  >
+                    Đăng xuất tài khoản đang đăng nhập trên thiết bị này
+                  </button>
+                </div>
+              )}
+
               {sessionConflict && (
                 <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
                   <div className="flex items-start gap-2 font-medium">
@@ -249,7 +320,8 @@ export default function LoginPage() {
               <Button
                 type="submit"
                 variant="primary"
-                className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm rounded-lg shadow-sm transition-all"
+                disabled={isLocalDeviceBlocked}
+                className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm rounded-lg shadow-sm transition-all disabled:opacity-50"
                 loading={loading}
               >
                 Đăng nhập

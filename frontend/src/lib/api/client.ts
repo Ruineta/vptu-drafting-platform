@@ -4,7 +4,52 @@ import { ApiErrorResponse, LoginResponse } from '../types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
+// true = khóa 1 tài khoản/1 thiết bị (dùng localStorage chung); false = mỗi tab 1 tài khoản (sessionStorage) để test
+export const SINGLE_ACCOUNT_PER_DEVICE =
+  process.env.NEXT_PUBLIC_SINGLE_ACCOUNT_PER_DEVICE !== 'false';
+
 export const AUTH_REFRESHED_EVENT = 'vptu:auth-refreshed';
+
+const TOKEN_KEY = 'token';
+const USER_KEY = 'user';
+const REFRESH_TOKEN_KEY = 'refresh_token';
+
+function getAuthStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  return SINGLE_ACCOUNT_PER_DEVICE ? window.localStorage : window.sessionStorage;
+}
+
+export function getStoredToken(): string | null {
+  return getAuthStorage()?.getItem(TOKEN_KEY) ?? null;
+}
+
+export function getStoredRefreshToken(): string | null {
+  return getAuthStorage()?.getItem(REFRESH_TOKEN_KEY) ?? null;
+}
+
+export function setStoredAuth(
+  token: string,
+  user?: unknown,
+  refreshToken?: string | null
+): void {
+  const storage = getAuthStorage();
+  if (!storage) return;
+  storage.setItem(TOKEN_KEY, token);
+  if (user !== undefined) {
+    storage.setItem(USER_KEY, JSON.stringify(user));
+  }
+  if (!SINGLE_ACCOUNT_PER_DEVICE && refreshToken) {
+    storage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
+}
+
+export function clearStoredAuth(): void {
+  const storage = getAuthStorage();
+  if (!storage) return;
+  storage.removeItem(TOKEN_KEY);
+  storage.removeItem(USER_KEY);
+  storage.removeItem(REFRESH_TOKEN_KEY);
+}
 
 export class ApiError extends Error {
   code: string;
@@ -31,20 +76,19 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
 
   refreshPromise = (async () => {
     try {
+      const storedRefresh = !SINGLE_ACCOUNT_PER_DEVICE ? getStoredRefreshToken() : null;
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
+        ...(storedRefresh ? { body: JSON.stringify({ refresh_token: storedRefresh }) } : {}),
       });
       if (!res.ok) {
         return null;
       }
       const data = (await res.json()) as LoginResponse;
       if (typeof window !== 'undefined' && data?.access_token) {
-        localStorage.setItem('token', data.access_token);
-        if (data.user) {
-          localStorage.setItem('user', JSON.stringify(data.user));
-        }
+        setStoredAuth(data.access_token, data.user, data.refresh_token);
         window.dispatchEvent(
           new CustomEvent(AUTH_REFRESHED_EVENT, {
             detail: { token: data.access_token, user: data.user },
@@ -64,8 +108,7 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
 
 function clearAuthAndRedirectToLogin() {
   if (typeof window !== 'undefined') {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearStoredAuth();
     if (!window.location.pathname.includes('/login')) {
       window.location.href = '/login';
     }
@@ -77,7 +120,7 @@ export async function apiClient<T>(
   options: RequestInit = {},
   hasRetried = false
 ): Promise<T> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  const token = getStoredToken();
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

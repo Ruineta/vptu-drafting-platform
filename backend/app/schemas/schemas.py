@@ -33,6 +33,7 @@ class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int = 900
+    refresh_token: Optional[str] = None
     scopes: List[str] = []
     user: UserDTO
 

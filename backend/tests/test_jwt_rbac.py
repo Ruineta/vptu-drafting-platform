@@ -437,3 +437,96 @@ async def _test_task_member_and_section_permission_revocation_and_audit():
         assert "ADD_TASK_MEMBER" in tl_actions
         assert "REMOVE_TASK_MEMBER" in tl_actions
         assert "UPDATE_SECTION_PERMISSIONS" in tl_actions
+
+
+def test_single_account_per_device_blocks_second_user_on_same_device():
+    anyio.run(_test_single_account_per_device_blocks_second_user_on_same_device)
+
+
+async def _test_single_account_per_device_blocks_second_user_on_same_device():
+    from backend.app.core.database import sync_session_policy_index
+
+    prev = settings.SINGLE_ACCOUNT_PER_DEVICE
+    settings.SINGLE_ACCOUNT_PER_DEVICE = True
+    await sync_session_policy_index()
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client1:
+            r_ha = await client1.post(
+                "/api/v1/auth/login",
+                json={"username": "chudinhha", "password": "Vptu@2026"},
+            )
+            assert r_ha.status_code == 200
+            assert r_ha.json().get("refresh_token") is None
+
+            # Trên cùng thiết bị/client đang có cookie của chudinhha -> chặn đăng nhập tài khoản khác
+            r_nam_blocked = await client1.post(
+                "/api/v1/auth/login",
+                json={"username": "levannam", "password": "Vptu@2026"},
+            )
+            assert r_nam_blocked.status_code == 409
+            assert r_nam_blocked.json()["detail"]["code"] == "DEVICE_ALREADY_LOGGED_IN"
+
+            # Sau khi chudinhha đăng xuất -> levannam đăng nhập được bình thường
+            r_out = await client1.post(
+                "/api/v1/auth/logout",
+                headers={"Authorization": f"Bearer {r_ha.json()['access_token']}"},
+            )
+            assert r_out.status_code == 200
+
+            r_nam_ok = await client1.post(
+                "/api/v1/auth/login",
+                json={"username": "levannam", "password": "Vptu@2026"},
+            )
+            assert r_nam_ok.status_code == 200
+            assert r_nam_ok.json().get("refresh_token") is None
+    finally:
+        settings.SINGLE_ACCOUNT_PER_DEVICE = prev
+        await sync_session_policy_index()
+
+
+def test_multi_account_per_device_when_disabled():
+    anyio.run(_test_multi_account_per_device_when_disabled)
+
+
+async def _test_multi_account_per_device_when_disabled():
+    from backend.app.core.database import sync_session_policy_index
+
+    prev = settings.SINGLE_ACCOUNT_PER_DEVICE
+    settings.SINGLE_ACCOUNT_PER_DEVICE = False
+    await sync_session_policy_index()
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c1, \
+                   httpx.AsyncClient(transport=transport, base_url="http://test") as c2:
+            pol = await c1.get("/api/v1/auth/policy")
+            assert pol.status_code == 200
+            assert pol.json()["single_account_per_device"] is False
+
+            # Cùng tài khoản đăng nhập 2 lần đồng thời -> đều thành công và có refresh_token riêng
+            ha1 = await c1.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
+            ha2 = await c2.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
+            assert ha1.status_code == 200 and ha2.status_code == 200
+            ha1_rt = ha1.json().get("refresh_token")
+            assert ha1_rt and ha2.json().get("refresh_token")
+
+            # Tài khoản khác đăng nhập trên cùng client c1 mang cookie của ha1 -> vẫn cho phép
+            nam1 = await c1.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
+            assert nam1.status_code == 200
+            nam1_rt = nam1.json().get("refresh_token")
+            assert nam1_rt
+
+            # Refresh ha1 qua body refresh_token và logout nam1 qua body refresh_token -> không ảnh hưởng ha1
+            ref_ha1 = await c1.post("/api/v1/auth/refresh", json={"refresh_token": ha1_rt})
+            assert ref_ha1.status_code == 200
+            ha1_new_access = ref_ha1.json()["access_token"]
+
+            out_nam1 = await c1.post("/api/v1/auth/logout", json={"refresh_token": nam1_rt})
+            assert out_nam1.status_code == 200
+
+            me_ha1 = await c1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {ha1_new_access}"})
+            assert me_ha1.status_code == 200
+            assert me_ha1.json()["username"] == "chudinhha"
+    finally:
+        settings.SINGLE_ACCOUNT_PER_DEVICE = prev
+        await sync_session_policy_index()

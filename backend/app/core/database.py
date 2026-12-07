@@ -86,6 +86,21 @@ async def _ensure_column_migrations(conn):
                 text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
             )
 
+    await sync_session_policy_index(conn)
+
+
+async def sync_session_policy_index(conn=None) -> None:
+    """Đồng bộ Partial Unique Index 1 tài khoản / 1 phiên theo cấu hình SINGLE_ACCOUNT_PER_DEVICE."""
+    if conn is None:
+        async with engine.begin() as owned_conn:
+            await sync_session_policy_index(owned_conn)
+        return
+
+    dialect = conn.dialect.name
+    if not settings.SINGLE_ACCOUNT_PER_DEVICE:
+        await conn.execute(text("DROP INDEX IF EXISTS uq_one_active_session_per_user"))
+        return
+
     # Ràng buộc cứng 1 tài khoản tối đa 1 phiên đang hoạt động (Partial Unique Index)
     if dialect == "sqlite":
         await conn.execute(

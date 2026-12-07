@@ -20,6 +20,7 @@ class Settings:
     COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
     COOKIE_SAMESITE: str = os.getenv("COOKIE_SAMESITE", "lax")
     DEMO_MODE: bool = os.getenv("DEMO_MODE", "true").lower() in ("true", "1", "yes")
+    SINGLE_ACCOUNT_PER_DEVICE: bool = os.getenv("SINGLE_ACCOUNT_PER_DEVICE", "true").lower() in ("true", "1", "yes")
     CORS_ORIGINS: List[str] = [
         origin.strip() 
         for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",")

@@ -53,9 +53,10 @@ export const authApi = {
     apiClient<LoginResponse>('/auth/refresh', {
       method: 'POST',
     }),
-  logout: () =>
+  logout: (refreshToken?: string | null) =>
     apiClient<{ revoked: boolean; message: string }>('/auth/logout', {
       method: 'POST',
+      ...(refreshToken ? { body: JSON.stringify({ refresh_token: refreshToken }) } : {}),
     }),
   logoutAll: () =>
     apiClient<{ revoked: boolean; message: string }>('/auth/logout-all', {
@@ -63,6 +64,7 @@ export const authApi = {
     }),
   listSessions: () => apiClient<SessionDTO[]>('/auth/sessions'),
   getMe: () => apiClient<UserDTO>('/auth/me'),
+  getPolicy: () => apiClient<{ single_account_per_device: boolean }>('/auth/policy'),
   getDemoAccounts: () => apiClient<DemoAccountDTO[]>('/auth/demo-accounts'),
 };
 
