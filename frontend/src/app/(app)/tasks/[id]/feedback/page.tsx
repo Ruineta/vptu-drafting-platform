@@ -134,7 +134,7 @@ export default function FeedbackMatrixPage() {
                         )}
                       >
                         {item.resolution === 'ACCEPTED'
-                          ? 'Tiếp thu sửa đổi'
+                          ? 'Đã tiếp thu'
                           : item.resolution === 'PARTIAL'
                           ? 'Tiếp thu một phần'
                           : item.resolution === 'EXPLAINED'
@@ -202,7 +202,7 @@ export default function FeedbackMatrixPage() {
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value)}
                 >
-                  <option value="ACCEPTED">Tiếp thu sửa đổi</option>
+                  <option value="ACCEPTED">Đã tiếp thu</option>
                   <option value="PARTIAL">Tiếp thu một phần</option>
                   <option value="EXPLAINED">Giải trình giữ nguyên</option>
                 </select>

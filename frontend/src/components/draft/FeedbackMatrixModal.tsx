@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { FeedbackItemDTO, SectionDTO, TaskDetailDTO } from '@/lib/types';
 import { getResolutionLabel } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
-import { Check, Edit3, X, ArrowUpRight } from 'lucide-react';
+import { Check, Edit3, X } from 'lucide-react';
 import clsx from 'clsx';
 
 interface FeedbackMatrixModalProps {
@@ -21,6 +21,21 @@ interface FeedbackMatrixModalProps {
     revisedText?: string
   ) => Promise<void>;
   onJumpToSectionAndComment?: (sectionId: string, commentId?: string | null) => void;
+}
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+function getShortSectionLabel(item: FeedbackItemDTO, sections: SectionDTO[]): string {
+  const sec = sections.find((s) => s.id === item.section_id);
+  const rawTitle = (item.section_title || sec?.title || '').trim();
+  const match = rawTitle.match(/^([IVXLCDM]+|\d+)\b/i);
+  if (match) {
+    return match[1].toUpperCase();
+  }
+  if (sec && sec.order_index >= 1) {
+    return ROMAN_NUMERALS[sec.order_index - 1] || String(sec.order_index);
+  }
+  return '—';
 }
 
 export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
@@ -114,7 +129,7 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
             Tổng: <strong className="text-slate-900">{totalCount}</strong>
           </span>
           <span>
-            Tiếp thu sửa đổi: <strong className="text-emerald-700">{acceptedCount}</strong>
+            Đã tiếp thu: <strong className="text-emerald-700">{acceptedCount}</strong>
           </span>
           <span>
             Tiếp thu một phần: <strong className="text-sky-700">{partialCount}</strong>
@@ -143,8 +158,9 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200">
                     <th className="py-2.5 px-3 w-12 text-center">STT</th>
-                    <th className="py-2.5 px-3 w-44">Cán bộ / Đơn vị</th>
-                    <th className="py-2.5 px-3 w-72">Đề mục & Ý kiến góp ý</th>
+                    <th className="py-2.5 px-3 w-40">Cán bộ / Đơn vị</th>
+                    <th className="py-2.5 px-3 w-20 text-center">Đề mục</th>
+                    <th className="py-2.5 px-3 w-64">Ý kiến góp ý</th>
                     <th className="py-2.5 px-3 w-36 text-center">Trạng thái</th>
                     <th className="py-2.5 px-3">Nội dung tiếp thu, giải trình</th>
                   </tr>
@@ -153,6 +169,11 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
                   {feedbackItems.map((item, idx) => {
                     const isEditingThis = editingId === item.id;
                     const editable = canEditRow(item);
+                    const shortSection = getShortSectionLabel(item, sections);
+                    const fullSectionTitle =
+                      item.section_title ||
+                      sections.find((s) => s.id === item.section_id)?.title ||
+                      'Đề mục dự thảo';
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70">
@@ -167,24 +188,30 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
                           )}
                         </td>
 
-                        <td className="py-3 px-3 align-top space-y-1">
+                        <td className="py-3 px-3 text-center align-top">
                           {onJumpToSectionAndComment ? (
                             <button
                               type="button"
+                              title={fullSectionTitle}
                               onClick={() =>
                                 onJumpToSectionAndComment(item.section_id, item.comment_id)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer text-left"
+                              className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold hover:bg-blue-100 cursor-pointer"
                             >
-                              <span>{item.section_title || 'Đề mục dự thảo'}</span>
-                              <ArrowUpRight className="w-3 h-3 shrink-0" />
+                              {shortSection}
                             </button>
                           ) : (
-                            <p className="text-[11px] font-semibold text-blue-700">
-                              {item.section_title || 'Đề mục dự thảo'}
-                            </p>
+                            <span
+                              title={fullSectionTitle}
+                              className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold"
+                            >
+                              {shortSection}
+                            </span>
                           )}
-                          <p className="text-slate-800 leading-relaxed">{item.content}</p>
+                        </td>
+
+                        <td className="py-3 px-3 align-top text-slate-800 leading-relaxed">
+                          {item.content}
                         </td>
 
                         <td className="py-3 px-3 align-top text-center">
@@ -198,7 +225,7 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
                               }
                               className="w-full px-2 py-1 rounded border border-blue-400 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
                             >
-                              <option value="ACCEPTED">Tiếp thu sửa đổi</option>
+                              <option value="ACCEPTED">Đã tiếp thu</option>
                               <option value="PARTIAL">Tiếp thu một phần</option>
                               <option value="EXPLAINED">Giải trình giữ nguyên</option>
                             </select>

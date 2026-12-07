@@ -210,7 +210,7 @@ export const formatCleanTitle = (text?: string | null): string => {
 // Ánh xạ phương án xử lý phản biện
 export const RESOLUTION_LABELS: Record<string, string> = {
   PENDING: 'Chờ xử lý',
-  ACCEPTED: 'Tiếp thu sửa đổi',
+  ACCEPTED: 'Đã tiếp thu',
   PARTIAL: 'Tiếp thu một phần',
   EXPLAINED: 'Giải trình giữ nguyên',
   REJECTED: 'Không tiếp thu',

@@ -815,7 +815,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                           <div className="grid grid-cols-3 gap-1">
                             {(
                               [
-                                { code: 'ACCEPTED', label: 'Tiếp thu sửa đổi' },
+                                { code: 'ACCEPTED', label: 'Đã tiếp thu' },
                                 { code: 'PARTIAL', label: 'Tiếp thu một phần' },
                                 { code: 'EXPLAINED', label: 'Giải trình giữ nguyên' },
                               ] as const

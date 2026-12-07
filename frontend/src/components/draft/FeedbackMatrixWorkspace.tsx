@@ -141,7 +141,7 @@ export const FeedbackMatrixWorkspace: React.FC<FeedbackMatrixWorkspaceProps> = (
             <p className="text-lg font-bold text-slate-900 mt-0.5">{totalCount}</p>
           </div>
           <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50/70 text-center">
-            <p className="text-[11px] font-semibold text-emerald-800">Tiếp thu sửa đổi</p>
+            <p className="text-[11px] font-semibold text-emerald-800">Đã tiếp thu</p>
             <p className="text-lg font-bold text-emerald-900 mt-0.5">{acceptedCount}</p>
           </div>
           <div className="p-3 rounded-lg border border-sky-200 bg-sky-50/70 text-center">
@@ -274,7 +274,7 @@ export const FeedbackMatrixWorkspace: React.FC<FeedbackMatrixWorkspaceProps> = (
                             }
                             className="w-full px-2 py-1.5 rounded border border-blue-400 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
                           >
-                            <option value="ACCEPTED">Tiếp thu sửa đổi</option>
+                            <option value="ACCEPTED">Đã tiếp thu</option>
                             <option value="PARTIAL">Tiếp thu một phần</option>
                             <option value="EXPLAINED">Giải trình giữ nguyên</option>
                           </select>
