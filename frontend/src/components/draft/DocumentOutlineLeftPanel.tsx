@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   ListOrdered,
   Layers,
-  TableProperties,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -21,13 +20,11 @@ interface DocumentOutlineLeftPanelProps {
   sections: SectionDTO[];
   editingSectionId: string | null;
   comments: CommentDTO[];
-  kind: 'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH';
-  setKind: (kind: 'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH') => void;
+  kind: 'DU_THAO' | 'TO_TRINH';
+  setKind: (kind: 'DU_THAO' | 'TO_TRINH') => void;
   taskTitle: string;
   documentTypeLabel: string;
   workflowState?: string;
-  feedbackTotalCount?: number;
-  feedbackResolvedCount?: number;
   canManageSections?: boolean;
   isManagingSections?: boolean;
   onToggleManageSections?: () => void;
@@ -45,8 +42,6 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
   taskTitle,
   documentTypeLabel,
   workflowState,
-  feedbackTotalCount = 0,
-  feedbackResolvedCount = 0,
   canManageSections,
   isManagingSections,
   onToggleManageSections,
@@ -127,40 +122,6 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
             <span>Tờ trình</span>
           </button>
         </div>
-
-        {(workflowState === 'FEEDBACK_COLLECTED' ||
-          workflowState === 'V2_REVISING' ||
-          workflowState === 'V2_FINALIZED' ||
-          feedbackTotalCount > 0 ||
-          comments.length > 0) && (
-          <button
-            type="button"
-            onClick={() => setKind('BANG_GIAI_TRINH')}
-            className={clsx(
-              'w-full flex items-center justify-between py-1.5 px-2.5 rounded-lg transition text-[11px] font-semibold border cursor-pointer',
-              kind === 'BANG_GIAI_TRINH'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50/60 hover:border-blue-300'
-            )}
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              <TableProperties className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Tiếp thu giải trình</span>
-            </span>
-            <span
-              className={clsx(
-                'px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0',
-                kind === 'BANG_GIAI_TRINH'
-                  ? 'bg-white/20 text-white'
-                  : feedbackTotalCount > 0 && feedbackResolvedCount === feedbackTotalCount
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-100 text-amber-800'
-              )}
-            >
-              {feedbackResolvedCount}/{feedbackTotalCount || comments.length}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* 3. Danh sách các đề mục trong văn bản (Headings / Sections list) */}

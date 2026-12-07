@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, memo } from 'react';
 import { TaskDetailDTO, SectionDTO, CommentDTO, VersionConflictData } from '@/lib/types';
 import { SelectionBubbleState } from './types';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
+import type { RemotePeerCursor } from '@/components/editor/RemoteCursorExtension';
 import { getDocumentTypeLabel } from '@/lib/constants';
 import {
   MessageSquare,
@@ -56,7 +57,8 @@ interface DocumentCanvasProps {
   onOpenAddComment: (bubble: SelectionBubbleState) => void;
   activeYdoc?: Y.Doc | null;
   shouldSeedYdoc?: boolean;
-  livePeersBySection?: Record<string, string[]>;
+  livePeersBySection?: Record<string, RemotePeerCursor[]>;
+  onCursorChange?: (cursor: { anchor: number; head: number }) => void;
 }
 
 const EMPTY_COMMENTS: CommentDTO[] = [];
@@ -110,8 +112,11 @@ interface SectionBoxItemProps {
   onApplyPendingUpdate?: (secId: string) => void;
   ydoc?: Y.Doc | null;
   shouldSeedYdoc?: boolean;
-  livePeerNames?: string[];
+  livePeers?: RemotePeerCursor[];
+  onCursorChange?: (cursor: { anchor: number; head: number }) => void;
 }
+
+const EMPTY_PEERS: RemotePeerCursor[] = [];
 
 const SectionBoxItem = memo(function SectionBoxItem({
   sec,
@@ -131,7 +136,8 @@ const SectionBoxItem = memo(function SectionBoxItem({
   onApplyPendingUpdate,
   ydoc,
   shouldSeedYdoc,
-  livePeerNames = [],
+  livePeers = EMPTY_PEERS,
+  onCursorChange,
 }: SectionBoxItemProps) {
   const canEditThis = sec.can_edit;
   const staticHtml = useMemo(
@@ -159,17 +165,9 @@ const SectionBoxItem = memo(function SectionBoxItem({
       )}
     >
       {/* Tiêu đề Đề mục */}
-      <div className="flex items-baseline justify-between gap-3 mb-2">
-        <h2 className="text-[16px] font-bold text-slate-900 font-serif leading-relaxed">
-          {sec.title}
-        </h2>
-        {livePeerNames.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-sans font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5 shrink-0 print-hide">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            {livePeerNames.join(', ')}
-          </span>
-        )}
-      </div>
+      <h2 className="text-[16px] font-bold text-slate-900 mb-2 font-serif leading-relaxed">
+        {sec.title}
+      </h2>
 
       {/* Thông báo khi box đang mở soạn nhưng máy chủ vừa có phiên bản mới */}
       {isEditingThis && pendingUpdate && (
@@ -260,15 +258,35 @@ const SectionBoxItem = memo(function SectionBoxItem({
             onEditorReady={onEditorReady}
             ydoc={ydoc}
             shouldSeedYdoc={shouldSeedYdoc}
+            remotePeers={livePeers}
+            onCursorChange={onCursorChange}
           />
         </div>
       ) : (
-        <div
-          className="document-section-body font-serif text-[15px] leading-[1.8] text-justify text-slate-900 min-h-[40px] break-words whitespace-pre-wrap"
-          dangerouslySetInnerHTML={{
-            __html: staticHtml,
-          }}
-        />
+        <div className="relative">
+          <div
+            className="document-section-body font-serif text-[15px] leading-[1.8] text-justify text-slate-900 min-h-[40px] break-words whitespace-pre-wrap"
+            dangerouslySetInnerHTML={{
+              __html: staticHtml,
+            }}
+          />
+          {livePeers.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 ml-1 align-baseline print-hide">
+              {livePeers.map((peer) => (
+                <span
+                  key={peer.actorId}
+                  className={clsx(
+                    'remote-cursor-caret',
+                    peer.active && 'remote-cursor-caret--active'
+                  )}
+                  style={{ ['--cursor-color' as string]: peer.color }}
+                >
+                  <span className="remote-cursor-tooltip">{peer.actorName}</span>
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
       )}
     </section>
   );
@@ -325,6 +343,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   activeYdoc = null,
   shouldSeedYdoc = false,
   livePeersBySection = {},
+  onCursorChange,
 }) => {
   const [isEditingToTrinhStructure, setIsEditingToTrinhStructure] = useState(false);
   const [ttDraftSections, setTtDraftSections] = useState<ToTrinhSectionDraft[]>([]);
@@ -663,7 +682,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   onApplyPendingUpdate={onApplyPendingUpdate}
                   ydoc={isEditingThis ? activeYdoc : null}
                   shouldSeedYdoc={isEditingThis ? shouldSeedYdoc : false}
-                  livePeerNames={livePeersBySection[sec.id] || []}
+                  livePeers={livePeersBySection[sec.id] || EMPTY_PEERS}
+                  onCursorChange={isEditingThis ? onCursorChange : undefined}
                 />
               );
             })}

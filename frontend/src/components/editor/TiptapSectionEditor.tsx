@@ -15,6 +15,11 @@ import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
 import type * as Y from "yjs";
 import { FontSize } from "./FontSizeExtension";
+import {
+  RemoteCursorExtension,
+  RemotePeerCursor,
+  updateRemoteCursors,
+} from "./RemoteCursorExtension";
 
 interface TiptapSectionEditorProps {
   content: string;
@@ -26,6 +31,8 @@ interface TiptapSectionEditorProps {
   placeholder?: string;
   ydoc?: Y.Doc | null;
   shouldSeedYdoc?: boolean;
+  remotePeers?: RemotePeerCursor[];
+  onCursorChange?: (cursor: { anchor: number; head: number }) => void;
 }
 
 export function TiptapSectionEditor({
@@ -36,6 +43,8 @@ export function TiptapSectionEditor({
   onFocus,
   ydoc = null,
   shouldSeedYdoc = false,
+  remotePeers = [],
+  onCursorChange,
 }: TiptapSectionEditorProps) {
   const seededYdocRef = useRef<Y.Doc | null>(null);
 
@@ -57,6 +66,7 @@ export function TiptapSectionEditor({
     if (ydoc) {
       base.push(Collaboration.configure({ document: ydoc }));
     }
+    base.push(RemoteCursorExtension);
     return base;
   }, [ydoc]);
 
@@ -68,8 +78,18 @@ export function TiptapSectionEditor({
       onUpdate: ({ editor: ed }) => {
         onChange(ed.getHTML());
       },
-      onFocus: () => {
+      onSelectionUpdate: ({ editor: ed }) => {
+        onCursorChange?.({
+          anchor: ed.state.selection.anchor,
+          head: ed.state.selection.head,
+        });
+      },
+      onFocus: ({ editor: ed }) => {
         if (onFocus) onFocus();
+        onCursorChange?.({
+          anchor: ed.state.selection.anchor,
+          head: ed.state.selection.head,
+        });
       },
       editorProps: {
         attributes: {
@@ -91,18 +111,23 @@ export function TiptapSectionEditor({
     };
   }, [editor, onEditorReady]);
 
-  // Seed nội dung HTML gốc vào Y.Doc một lần duy nhất nếu server chưa có bản nhị phân CRDT
+  // Seed nội dung HTML gốc vào Y.Doc nếu Y.Doc chưa có dữ liệu CRDT (tránh mount rỗng khi click đề mục)
   useEffect(() => {
-    if (!editor || !ydoc || !shouldSeedYdoc) return;
+    if (!editor || !ydoc) return;
     if (seededYdocRef.current === ydoc) return;
     const fragment = ydoc.getXmlFragment("default");
-    if (fragment.length === 0 && content) {
+    if (fragment.length === 0 && content && content.trim() && content !== "<p></p>") {
       seededYdocRef.current = ydoc;
       editor.commands.setContent(content, false);
-    } else {
+    } else if (fragment.length > 0 || !shouldSeedYdoc) {
       seededYdocRef.current = ydoc;
     }
   }, [editor, ydoc, shouldSeedYdoc, content]);
+
+  // Đồng bộ con trỏ từ xa chuẩn Google Docs
+  useEffect(() => {
+    updateRemoteCursors(editor, remotePeers);
+  }, [editor, remotePeers]);
 
   // Đồng bộ nội dung khi content thay đổi từ ngoài (chế độ không dùng Y.Doc)
   useEffect(() => {

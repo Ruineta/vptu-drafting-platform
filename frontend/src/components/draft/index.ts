@@ -14,3 +14,4 @@ export * from './AttachmentPreviewModal';
 export * from './OutlineAuthoringStage';
 export * from './SectionSetupWorkspace';
 export * from './FeedbackMatrixWorkspace';
+export * from './FeedbackMatrixModal';

@@ -504,6 +504,8 @@ async def websocket_document_crdt(
                         "section_id": msg.get("section_id"),
                         "actor_id": actor.id,
                         "actor_name": actor.full_name,
+                        "anchor": msg.get("anchor"),
+                        "head": msg.get("head"),
                     },
                     exclude=websocket,
                 )
@@ -565,6 +567,8 @@ async def websocket_document_crdt(
                 "section_id": None,
                 "actor_id": actor.id,
                 "actor_name": actor.full_name,
+                "anchor": None,
+                "head": None,
             },
             exclude=websocket,
         )

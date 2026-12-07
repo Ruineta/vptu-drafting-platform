@@ -2,25 +2,31 @@
 
 import React, { useState } from 'react';
 import { RightRailTab } from './types';
-import { Users, Paperclip, MessageSquare, History } from 'lucide-react';
+import { Users, Paperclip, MessageSquare, History, TableProperties } from 'lucide-react';
 import clsx from 'clsx';
 
 interface RightActionRailProps {
   activeRightTab: RightRailTab;
   isHistoryModalOpen: boolean;
+  isFeedbackModalOpen: boolean;
   memberCount: number;
   commentCount: number;
+  feedbackCount: number;
   onToggleTab: (tab: RightRailTab) => void;
   onOpenHistoryModal: () => void;
+  onOpenFeedbackModal: () => void;
 }
 
 export const RightActionRail: React.FC<RightActionRailProps> = ({
   activeRightTab,
   isHistoryModalOpen,
+  isFeedbackModalOpen,
   memberCount,
   commentCount,
+  feedbackCount,
   onToggleTab,
   onOpenHistoryModal,
+  onOpenFeedbackModal,
 }) => {
   const [isRailHovered, setIsRailHovered] = useState(false);
 
@@ -33,6 +39,15 @@ export const RightActionRail: React.FC<RightActionRailProps> = ({
       badge: commentCount,
       onClick: () => onToggleTab('comments'),
       isActive: activeRightTab === 'comments',
+    },
+    {
+      id: 'feedback' as const,
+      label: `Tiếp thu giải trình`,
+      title: 'Bảng tổng hợp tiếp thu, giải trình',
+      icon: <TableProperties className="w-4 h-4 shrink-0" />,
+      badge: feedbackCount,
+      onClick: onOpenFeedbackModal,
+      isActive: isFeedbackModalOpen,
     },
     {
       id: 'members' as const,

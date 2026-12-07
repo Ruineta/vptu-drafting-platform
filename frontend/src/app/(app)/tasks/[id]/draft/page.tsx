@@ -43,8 +43,9 @@ import {
   AttachmentPreviewData,
   OutlineAuthoringStage,
   SectionSetupWorkspace,
-  FeedbackMatrixWorkspace,
+  FeedbackMatrixModal,
 } from '@/components/draft';
+import { getPeerColor, type RemotePeerCursor } from '@/components/editor/RemoteCursorExtension';
 import { getDocumentTypeLabel } from '@/lib/constants';
 
 export default function CollaborativeDraftPage() {
@@ -52,7 +53,7 @@ export default function CollaborativeDraftPage() {
   const { task, reload, requestAction } = useTaskWorkspace();
   const { user } = useAuth();
 
-  const [kind, setKind] = useState<'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH'>('DU_THAO');
+  const [kind, setKind] = useState<'DU_THAO' | 'TO_TRINH'>('DU_THAO');
   const [version, setVersion] = useState<'V1' | 'V2'>(
     task?.workflow_state === 'V2_REVISING' || task?.workflow_state === 'V2_FINALIZED' ? 'V2' : 'V1'
   );
@@ -73,6 +74,7 @@ export default function CollaborativeDraftPage() {
 
   // Modal Timeline & Tiến độ xử lý (chuẩn baocaothongke.moj.gov.vn)
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
   const [selectedSectionForHistory, setSelectedSectionForHistory] = useState<string | null>(null);
   const [sectionRevisions, setSectionRevisions] = useState<Record<string, SectionRevisionDTO[]>>({});
   const [loadingRevisions, setLoadingRevisions] = useState(false);
@@ -131,7 +133,21 @@ export default function CollaborativeDraftPage() {
   const docYjsClientRef = useRef<DocumentYjsClient | null>(null);
   const [activeYdoc, setActiveYdoc] = useState<Y.Doc | null>(null);
   const [shouldSeedYdoc, setShouldSeedYdoc] = useState(false);
-  const [peerPresenceMap, setPeerPresenceMap] = useState<Record<string, { name: string; sectionId: string | null }>>({});
+  const [peerPresenceMap, setPeerPresenceMap] = useState<
+    Record<
+      string,
+      {
+        name: string;
+        sectionId: string | null;
+        anchor: number | null;
+        head: number | null;
+        color: string;
+        lastActiveAt: number;
+      }
+    >
+  >({});
+  const [presenceTick, setPresenceTick] = useState(0);
+  const cursorThrottleRef = useRef<NodeJS.Timeout | null>(null);
   const activeDocId = sections.length > 0 ? sections[0].document_id : null;
   const syncStateRef = useRef({
     sections,
@@ -192,7 +208,7 @@ export default function CollaborativeDraftPage() {
   const [isInitializingToTrinh, setIsInitializingToTrinh] = useState(false);
 
   const handleSwitchKind = useCallback(
-    async (newKind: 'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH') => {
+    async (newKind: 'DU_THAO' | 'TO_TRINH') => {
       if (newKind === kind) return;
       const conflictIds = Object.keys(unmergedConflicts);
       if (conflictIds.length > 0) {
@@ -306,6 +322,8 @@ export default function CollaborativeDraftPage() {
           setSelectedDiffItem(null);
         } else if (isUnsavedModalOpen) {
           setIsUnsavedModalOpen(false);
+        } else if (isFeedbackModalOpen) {
+          setIsFeedbackModalOpen(false);
         } else if (isHistoryModalOpen) {
           setIsHistoryModalOpen(false);
         } else if (draftComment) {
@@ -321,7 +339,7 @@ export default function CollaborativeDraftPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeRightTab, selectedDiffItem, isHistoryModalOpen, isUnsavedModalOpen, draftComment, selectionBubble, isDirty, editingSectionId, editorContent]);
+  }, [activeRightTab, selectedDiffItem, isFeedbackModalOpen, isHistoryModalOpen, isUnsavedModalOpen, draftComment, selectionBubble, isDirty, editingSectionId, editorContent]);
 
   // Toast thông báo phụ
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -421,10 +439,9 @@ export default function CollaborativeDraftPage() {
   // 1. Tải danh sách đề mục & Khởi tạo Timeline
   const loadSections = useCallback(async () => {
     if (!task) return;
-    const docKind = kind === 'BANG_GIAI_TRINH' ? 'DU_THAO' : kind;
     try {
       setLoadingSections(true);
-      const data = await sectionsApi.list(task.id, docKind, version);
+      const data = await sectionsApi.list(task.id, kind, version);
       setSections(data);
 
       // Xây dựng Timeline từ các đề mục
@@ -547,12 +564,20 @@ export default function CollaborativeDraftPage() {
       },
       onPeerPresence: (evt) => {
         if (cancelled) return;
+        const now = Date.now();
         setPeerPresenceMap((prev) => {
           const next = { ...prev };
           if (!evt.sectionId) {
             delete next[evt.actorId];
           } else {
-            next[evt.actorId] = { name: evt.actorName, sectionId: evt.sectionId };
+            next[evt.actorId] = {
+              name: evt.actorName,
+              sectionId: evt.sectionId,
+              anchor: evt.anchor ?? null,
+              head: evt.head ?? null,
+              color: getPeerColor(evt.actorId),
+              lastActiveAt: now,
+            };
           }
           return next;
         });
@@ -586,6 +611,26 @@ export default function CollaborativeDraftPage() {
     client.setLatestSectionHtml(editingSectionId, targetSec?.content_html || '');
     client.announcePresence(editingSectionId);
   }, [editingSectionId, activeDocId]);
+
+  // Tự động thu gọn tooltip tên con trỏ sau 3s (giống Google Docs: hiện đầy đủ lúc gõ/di chuyển, sau đó thu gọn)
+  useEffect(() => {
+    if (Object.keys(peerPresenceMap).length === 0) return;
+    const timer = setInterval(() => {
+      setPresenceTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [peerPresenceMap]);
+
+  const handleCursorChange = useCallback(
+    (cursor: { anchor: number; head: number }) => {
+      if (!editingSectionId) return;
+      if (cursorThrottleRef.current) clearTimeout(cursorThrottleRef.current);
+      cursorThrottleRef.current = setTimeout(() => {
+        docYjsClientRef.current?.announcePresence(editingSectionId, cursor);
+      }, 60);
+    },
+    [editingSectionId]
+  );
 
   // Bắt đầu sửa đề mục (Google Docs mode: bỏ khóa mềm chặn người thứ 2, ai có quyền EDIT đều gõ chung real-time)
   const handleStartEdit = async (sec: SectionDTO) => {
@@ -633,7 +678,7 @@ export default function CollaborativeDraftPage() {
 
   // Kiểm tra định kỳ từ lúc mở văn bản để đồng bộ cục bộ từng box có thay đổi
   useEffect(() => {
-    if (!task?.id || isOutlineStage || isSectionSetupStage || kind === 'BANG_GIAI_TRINH') {
+    if (!task?.id || isOutlineStage || isSectionSetupStage) {
       return;
     }
 
@@ -1315,7 +1360,7 @@ export default function CollaborativeDraftPage() {
           `Còn ${pendingFbCount || openCmtCount} ý kiến góp ý chưa được tiếp thu hoặc giải trình. Vui lòng hoàn tất trên Bảng tiếp thu - giải trình trước khi trình Lãnh đạo!`,
           'error'
         );
-        setKind('BANG_GIAI_TRINH');
+        setIsFeedbackModalOpen(true);
         return;
       }
     }
@@ -1352,12 +1397,25 @@ export default function CollaborativeDraftPage() {
   };
 
   const totalFeedbackCount = feedbackItems.length || comments.length;
-  const resolvedFeedbackCount =
-    feedbackItems.length > 0
-      ? feedbackItems.filter((f) => f.resolution !== 'PENDING').length
-      : comments.filter((c) => c.status === 'RESOLVED').length;
-  const isFinalReviewStage =
-    task.workflow_state === 'V2_REVISING' || task.workflow_state === 'V2_FINALIZED';
+  const nowMs = Date.now();
+  const livePeersBySection = Object.entries(peerPresenceMap).reduce<Record<string, RemotePeerCursor[]>>(
+    (acc, [actorId, p]) => {
+      if (p.sectionId) {
+        const cursor: RemotePeerCursor = {
+          actorId,
+          actorName: p.name,
+          color: p.color,
+          anchor: p.anchor,
+          head: p.head,
+          active: nowMs - p.lastActiveAt < 3000,
+        };
+        acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], cursor] : [cursor];
+      }
+      return acc;
+    },
+    {}
+  );
+  void presenceTick;
 
   return (
     <div className="font-sans fixed inset-0 z-50 bg-[#eef2f6] flex flex-col overflow-hidden select-none">
@@ -1396,81 +1454,6 @@ export default function CollaborativeDraftPage() {
         onExportDocx={handleExportDocx}
       />
 
-      {/* 2.5. THANH KIỂM TRA BỘ HỒ SƠ CUỐI TRƯỚC KHI TRÌNH LÃNH ĐẠO / PHÊ DUYỆT ĐÓNG GÓI (PHASE CUỐI V2_REVISING) */}
-      {isFinalReviewStage && (
-        <div className="bg-blue-50/90 border-b border-blue-200 px-4 py-1.5 flex items-center justify-between gap-3 shrink-0 z-20 print-hide">
-          <div className="flex items-center gap-2 min-w-0 text-xs">
-            <span className="font-bold text-blue-950 whitespace-nowrap">
-              {task.pending_gate === 'READY_TO_SIGN'
-                ? 'Kiểm tra bộ hồ sơ trình Lãnh đạo phê duyệt:'
-                : task.workflow_state === 'V2_FINALIZED'
-                  ? 'Bộ hồ sơ hoàn thiện đã đóng gói:'
-                  : 'Kiểm tra lần cuối bộ hồ sơ trước khi trình Lãnh đạo:'}
-            </span>
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => handleSwitchKind('DU_THAO')}
-                className={clsx(
-                  'px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer whitespace-nowrap',
-                  kind === 'DU_THAO'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
-                )}
-              >
-                <FileText className="w-3 h-3" />
-                <span>1. Dự thảo hoàn thiện</span>
-                <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-0.5" />
-              </button>
-
-              {task.document_type !== 'TO_TRINH' && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchKind('TO_TRINH')}
-                  className={clsx(
-                    'px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer whitespace-nowrap',
-                    kind === 'TO_TRINH'
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
-                  )}
-                >
-                  <FileText className="w-3 h-3" />
-                  <span>2. Tờ trình kèm theo</span>
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-0.5" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleSwitchKind('BANG_GIAI_TRINH')}
-                className={clsx(
-                  'px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer whitespace-nowrap',
-                  kind === 'BANG_GIAI_TRINH'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
-                )}
-              >
-                <TableProperties className="w-3 h-3" />
-                <span>
-                  3. Bảng tiếp thu - giải trình ({resolvedFeedbackCount}/{totalFeedbackCount})
-                </span>
-                {resolvedFeedbackCount >= totalFeedbackCount ? (
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-0.5" />
-                ) : (
-                  <AlertCircle className="w-3 h-3 text-amber-500 ml-0.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <span className="hidden lg:inline text-[11px] text-blue-800 italic truncate">
-            {resolvedFeedbackCount >= totalFeedbackCount
-              ? 'Đã hoàn tất 100% tiếp thu, giải trình ý kiến góp ý'
-              : `Còn ${totalFeedbackCount - resolvedFeedbackCount} ý kiến cần hoàn tất giải trình`}
-          </span>
-        </div>
-      )}
-
       {/* 3. KHÔNG GIAN LÀM VIỆC CHÍNH (MỤC LỤC BÊN TRÁI + CANVAS A4 + DRAWER PHẢI + RAIL TÍNH NĂNG BÊN PHẢI) */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Mục lục bên trái (chuẩn Google Docs Document tabs & outline) */}
@@ -1485,20 +1468,10 @@ export default function CollaborativeDraftPage() {
           taskTitle={task.title}
           documentTypeLabel={getDocumentTypeLabel(task.document_type)}
           workflowState={task.workflow_state}
-          feedbackTotalCount={totalFeedbackCount}
-          feedbackResolvedCount={resolvedFeedbackCount}
           canManageSections={canEditSectionSetup}
           isManagingSections={isManagingSections}
           onToggleManageSections={() => setIsManagingSections((prev) => !prev)}
-          onScrollToSection={(secId) => {
-            if (kind === 'BANG_GIAI_TRINH') {
-              handleSwitchKind('DU_THAO').then(() => {
-                setTimeout(() => scrollToSection(secId), 100);
-              });
-            } else {
-              scrollToSection(secId);
-            }
-          }}
+          onScrollToSection={scrollToSection}
         />
 
         {isOutlineStage ? (
@@ -1527,23 +1500,6 @@ export default function CollaborativeDraftPage() {
             saving={savingOutlineOrSetup}
             canEditSetup={canEditSectionSetup}
           />
-        ) : kind === 'BANG_GIAI_TRINH' ? (
-          <FeedbackMatrixWorkspace
-            task={task}
-            feedbackItems={feedbackItems}
-            sections={sections}
-            loading={loadingFeedback}
-            onUpdateItem={handleUpdateFeedbackItem}
-            onJumpToSectionAndComment={(secId, commentId) => {
-              handleSwitchKind('DU_THAO').then(() => {
-                if (commentId) {
-                  setActiveRightTab('comments');
-                  setActiveCommentId(commentId);
-                }
-                setTimeout(() => scrollToSection(secId), 120);
-              });
-            }}
-          />
         ) : (
           <DocumentCanvas
             task={task}
@@ -1571,12 +1527,8 @@ export default function CollaborativeDraftPage() {
             onEditorReady={setActiveEditor}
             activeYdoc={activeYdoc}
             shouldSeedYdoc={shouldSeedYdoc}
-            livePeersBySection={Object.values(peerPresenceMap).reduce<Record<string, string[]>>((acc, p) => {
-              if (p.sectionId) {
-                acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], p.name] : [p.name];
-              }
-              return acc;
-            }, {})}
+            livePeersBySection={livePeersBySection}
+            onCursorChange={handleCursorChange}
             onOpenAddComment={(bubble) => {
               setDraftComment({
                 sectionId: bubble.sectionId,
@@ -1607,7 +1559,10 @@ export default function CollaborativeDraftPage() {
           onCommentCardClick={handleCommentCardClick}
           onResolveComment={handleResolveComment}
           onReplyComment={handleReplyComment}
-          onOpenFeedbackMatrix={() => handleSwitchKind('BANG_GIAI_TRINH')}
+          onOpenFeedbackMatrix={() => {
+            setActiveRightTab(null);
+            setIsFeedbackModalOpen(true);
+          }}
           onGetAiSuggestion={handleGetAiSuggestion}
           onPreviewAttachment={setPreviewAttachment}
           onReferenceAdded={reload}
@@ -1616,12 +1571,37 @@ export default function CollaborativeDraftPage() {
         <RightActionRail
           activeRightTab={activeRightTab}
           isHistoryModalOpen={isHistoryModalOpen}
+          isFeedbackModalOpen={isFeedbackModalOpen}
           memberCount={task.members.length}
           commentCount={comments.length}
+          feedbackCount={totalFeedbackCount}
           onToggleTab={toggleRightTab}
           onOpenHistoryModal={() => setIsHistoryModalOpen(true)}
+          onOpenFeedbackModal={() => {
+            setActiveRightTab(null);
+            setIsFeedbackModalOpen(true);
+          }}
         />
       </div>
+
+      {/* 3.5. MODAL BẢNG TỔNG HỢP TIẾP THU, GIẢI TRÌNH */}
+      <FeedbackMatrixModal
+        isOpen={isFeedbackModalOpen}
+        onClose={() => setIsFeedbackModalOpen(false)}
+        task={task}
+        feedbackItems={feedbackItems}
+        sections={sections}
+        loading={loadingFeedback}
+        onUpdateItem={handleUpdateFeedbackItem}
+        onJumpToSectionAndComment={(secId, commentId) => {
+          setIsFeedbackModalOpen(false);
+          if (commentId) {
+            setActiveRightTab('comments');
+            setActiveCommentId(commentId);
+          }
+          setTimeout(() => scrollToSection(secId), 100);
+        }}
+      />
 
       {/* 4. MODAL TIẾN ĐỘ XỬ LÝ (PHÂN THEO ĐỀ MỤC & ROUTE SO DIFF) */}
       <ProcessingHistoryModal

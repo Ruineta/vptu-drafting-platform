@@ -35,6 +35,8 @@ export interface PeerPresenceEvent {
   actorId: string;
   actorName: string;
   sectionId: string | null;
+  anchor?: number | null;
+  head?: number | null;
 }
 
 export interface DocumentYjsClientOptions {
@@ -66,6 +68,7 @@ export class DocumentYjsClient {
   private latestHtmlMap = new Map<string, string>();
   private updateListeners = new Map<string, (update: Uint8Array, origin: unknown) => void>();
   private activePresenceSectionId: string | null = null;
+  private activeCursor: { anchor: number; head: number } | null = null;
   private initialized = false;
 
   private onInitialized?: DocumentYjsClientOptions['onInitialized'];
@@ -129,10 +132,21 @@ export class DocumentYjsClient {
     this.latestHtmlMap.set(sectionId, html);
   }
 
-  public announcePresence(sectionId: string | null): void {
+  public announcePresence(
+    sectionId: string | null,
+    cursor?: { anchor: number; head: number } | null
+  ): void {
     this.activePresenceSectionId = sectionId;
+    this.activeCursor = sectionId ? cursor ?? null : null;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'presence', section_id: sectionId }));
+      this.ws.send(
+        JSON.stringify({
+          type: 'presence',
+          section_id: sectionId,
+          anchor: this.activeCursor?.anchor ?? null,
+          head: this.activeCursor?.head ?? null,
+        })
+      );
     }
   }
 
@@ -152,7 +166,14 @@ export class DocumentYjsClient {
           return;
         }
         if (this.activePresenceSectionId) {
-          socket.send(JSON.stringify({ type: 'presence', section_id: this.activePresenceSectionId }));
+          socket.send(
+            JSON.stringify({
+              type: 'presence',
+              section_id: this.activePresenceSectionId,
+              anchor: this.activeCursor?.anchor ?? null,
+              head: this.activeCursor?.head ?? null,
+            })
+          );
         }
         if (this.pingTimer) clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => {
@@ -193,9 +214,9 @@ export class DocumentYjsClient {
               const delta = base64ToUint8(msg.update_b64);
               if (delta.length > 0) {
                 Y.applyUpdate(ydoc, delta, 'remote');
+                this.hasYjsStateMap.set(secId, true);
               }
             }
-            this.hasYjsStateMap.set(secId, true);
             if (typeof msg.draft_ver === 'number') {
               this.draftVers.set(secId, msg.draft_ver);
               this.onDraftVersionChange?.(secId, msg.draft_ver);
@@ -230,6 +251,8 @@ export class DocumentYjsClient {
               actorId: msg.actor_id,
               actorName: msg.actor_name || 'Đồng nghiệp',
               sectionId: msg.section_id ?? null,
+              anchor: typeof msg.anchor === 'number' ? msg.anchor : null,
+              head: typeof msg.head === 'number' ? msg.head : null,
             });
           }
         } catch {

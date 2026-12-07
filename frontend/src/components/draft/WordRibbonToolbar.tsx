@@ -42,8 +42,8 @@ interface WordRibbonToolbarProps {
   saveTooltip?: string;
   isSaving: boolean;
   onSaveContent: (secId: string, releaseAfterSave?: boolean) => void;
-  kind?: 'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH';
-  setKind?: (kind: 'DU_THAO' | 'TO_TRINH' | 'BANG_GIAI_TRINH') => void;
+  kind?: 'DU_THAO' | 'TO_TRINH';
+  setKind?: (kind: 'DU_THAO' | 'TO_TRINH') => void;
   onExportDocx?: () => void;
 }
 
