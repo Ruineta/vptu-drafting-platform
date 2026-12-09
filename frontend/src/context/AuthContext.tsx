@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation';
 import { UserDTO } from '@/lib/types';
 import { authApi } from '@/lib/api';
 import {
+  AUTH_KICKED_EVENT,
   AUTH_REFRESHED_EVENT,
   SINGLE_ACCOUNT_PER_DEVICE,
   clearStoredAuth,
   getStoredRefreshToken,
   getStoredToken,
   setStoredAuth,
+  tryRestoreSessionFromCookie,
 } from '@/lib/api/client';
 
 interface AuthContextType {
@@ -42,13 +44,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const handleKicked = () => {
+      setToken(null);
+      setUser(null);
+      router.replace('/login?reason=replaced');
+    };
+
     window.addEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
+    window.addEventListener(AUTH_KICKED_EVENT, handleKicked);
 
     const handleStorageSync = (ev: StorageEvent) => {
-      if (SINGLE_ACCOUNT_PER_DEVICE && ev.key === 'token' && !ev.newValue) {
+      if (!SINGLE_ACCOUNT_PER_DEVICE) return;
+      if (ev.key === 'token' && !ev.newValue) {
         setToken(null);
         setUser(null);
         router.push('/login');
+      } else if (ev.key === 'token' && ev.newValue) {
+        setToken(ev.newValue);
+        const rawUser = window.localStorage.getItem('user');
+        if (rawUser) {
+          try {
+            setUser(JSON.parse(rawUser));
+          } catch {
+            // ignore
+          }
+        }
+        authApi
+          .getMe()
+          .then((u) => {
+            setUser(u);
+            setStoredAuth(ev.newValue!, u);
+          })
+          .catch(() => {});
       }
     };
     if (SINGLE_ACCOUNT_PER_DEVICE) {
@@ -57,9 +84,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const savedToken = getStoredToken();
     if (!savedToken) {
-      setIsLoading(false);
+      if (SINGLE_ACCOUNT_PER_DEVICE) {
+        tryRestoreSessionFromCookie()
+          .then((restored) => {
+            if (restored) {
+              setToken(restored.token);
+              setUser(restored.user);
+            }
+          })
+          .finally(() => {
+            setIsLoading(false);
+          });
+      } else {
+        setIsLoading(false);
+      }
       return () => {
         window.removeEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
+        window.removeEventListener(AUTH_KICKED_EVENT, handleKicked);
         if (SINGLE_ACCOUNT_PER_DEVICE) {
           window.removeEventListener('storage', handleStorageSync);
         }
@@ -84,11 +125,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       window.removeEventListener(AUTH_REFRESHED_EVENT, handleTokenRefreshed);
+      window.removeEventListener(AUTH_KICKED_EVENT, handleKicked);
       if (SINGLE_ACCOUNT_PER_DEVICE) {
         window.removeEventListener('storage', handleStorageSync);
       }
     };
   }, [router]);
+
+  // Heartbeat định kỳ kiểm tra phiên để tự động đá ngay nếu tài khoản đăng nhập ở máy khác
+  useEffect(() => {
+    if (!user || !token) return;
+
+    const verifyActiveSession = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      authApi.getMe().catch(() => {
+        // apiClient tự xử lý 401 SESSION_REPLACED và chuyển về /login kèm cảnh báo
+      });
+    };
+
+    const intervalId = window.setInterval(verifyActiveSession, 5000);
+    window.addEventListener('focus', verifyActiveSession);
+    document.addEventListener('visibilitychange', verifyActiveSession);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', verifyActiveSession);
+      document.removeEventListener('visibilitychange', verifyActiveSession);
+    };
+  }, [user, token]);
 
   const login = async (username: string, password: string, forceLogin = false) => {
     setIsLoading(true);

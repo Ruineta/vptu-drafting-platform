@@ -25,6 +25,7 @@ def _unb64(text: str) -> bytes:
 
 
 async def _login(client: AsyncClient, username: str, password: str = "Vptu@2026") -> dict:
+    client.cookies.clear()
     res = await client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "force_login": True},

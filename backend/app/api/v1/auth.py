@@ -173,27 +173,7 @@ async def login(
         active_session = active_res.scalars().first()
 
         if active_session:
-            if not req.force_login:
-                await AuditLogger.log(
-                    db=db,
-                    user_id=user.id,
-                    user_name=user.full_name,
-                    action="LOGIN_CONFLICT",
-                    entity="UserSession",
-                    entity_id=active_session.id,
-                    detail={"reason": "SESSION_ALREADY_ACTIVE"},
-                )
-                await db.commit()
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        "code": "SESSION_ALREADY_ACTIVE",
-                        "message": "Tài khoản này đang được sử dụng trên một thiết bị khác. Vui lòng đăng xuất thiết bị kia hoặc xác nhận đăng nhập thay thế.",
-                        "active_since": active_session.created_at.isoformat(),
-                        "last_used_at": active_session.last_used_at.isoformat(),
-                    },
-                )
-            # Người dùng xác nhận đăng xuất thiết bị cũ để tiếp tục
+            # Tự động thu hồi toàn bộ phiên cũ để cấp phiên mới (đá phiên thiết bị kia)
             await revoke_user_sessions(db, user.id, reason="REPLACED_BY_NEW_LOGIN")
             await bump_user_authz_version(db, user.id)
 
@@ -217,13 +197,32 @@ async def login(
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "SESSION_ALREADY_ACTIVE",
-                "message": "Tài khoản này đang được sử dụng trên một thiết bị khác. Vui lòng thử lại hoặc xác nhận đăng nhập thay thế.",
-            },
-        )
+        if settings.SINGLE_ACCOUNT_PER_DEVICE:
+            # 2 máy đăng nhập cùng 1 tài khoản tại đúng 0ms -> thu hồi phiên vừa tạo của máy kia và cấp phiên mới
+            await revoke_user_sessions(db, user.id, reason="REPLACED_BY_NEW_LOGIN")
+            await bump_user_authz_version(db, user.id)
+            session_row = UserSession(
+                id=session_id,
+                user_id=user.id,
+                family_id=family_id,
+                refresh_token_hash=hash_refresh_token(raw_refresh),
+                parent_token_hash=None,
+                is_revoked=False,
+                last_used_at=now,
+                expires_at=now + timedelta(hours=settings.REFRESH_TOKEN_EXPIRE_HOURS),
+                created_at=now,
+            )
+            db.add(session_row)
+            await db.flush()
+            active_session = session_row
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "SESSION_ALREADY_ACTIVE",
+                    "message": "Tài khoản này đang được sử dụng trên một thiết bị khác. Vui lòng thử lại.",
+                },
+            )
 
     access_token, _, expires_in = create_user_access_token(user, session_id=session_id)
     await token_store.set_authz_version(user.id, int(getattr(user, "authz_version", 1) or 1))
@@ -233,7 +232,7 @@ async def login(
         db=db,
         user_id=user.id,
         user_name=user.full_name,
-        action="FORCE_LOGIN" if (active_session and req.force_login) else "LOGIN",
+        action="LOGIN_REPLACED_SESSION" if active_session else "LOGIN",
         entity="UserSession",
         entity_id=session_id,
         detail={"family_id": family_id, "authz_version": user.authz_version},
@@ -310,6 +309,14 @@ async def refresh_session(
 
         if not body_refresh:
             _clear_refresh_cookie(response)
+        if session_row.revoked_reason == "REPLACED_BY_NEW_LOGIN":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "SESSION_REPLACED",
+                    "message": "Tài khoản của bạn đã được đăng nhập trên một thiết bị khác. Phiên làm việc hiện tại đã bị đăng xuất, vui lòng đăng nhập lại.",
+                },
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "SESSION_REVOKED", "message": "Phiên đăng nhập này đã bị thu hồi hoặc thay thế trên thiết bị khác"},

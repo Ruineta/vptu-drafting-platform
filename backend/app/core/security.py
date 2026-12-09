@@ -491,6 +491,18 @@ def decode_access_token(token: str) -> Dict[str, Any]:
     return payload
 
 
+async def _check_session_replaced(db: AsyncSession, session_id: Optional[str]) -> bool:
+    if not session_id:
+        return False
+    from backend.app.models.entities import UserSession
+
+    res = await db.execute(
+        select(UserSession.is_revoked, UserSession.revoked_reason).where(UserSession.id == session_id)
+    )
+    row = res.first()
+    return bool(row and row[0] and row[1] == "REPLACED_BY_NEW_LOGIN")
+
+
 async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: AsyncSession = Depends(get_db),
@@ -523,6 +535,14 @@ async def get_current_user(
     # Kiểm tra nhanh authz_ver qua cache trước khi chạm DB
     cached_ver = await token_store.get_authz_version(user_id)
     if cached_ver is not None and int(token_ver) != int(cached_ver):
+        if await _check_session_replaced(db, payload.get("sid")):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "SESSION_REPLACED",
+                    "message": "Tài khoản của bạn đã được đăng nhập trên một thiết bị khác. Phiên làm việc hiện tại đã bị đăng xuất, vui lòng đăng nhập lại.",
+                },
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTHZ_VERSION_STALE", "message": "Quyền hạn đã thay đổi, cần làm mới phiên đăng nhập"},
@@ -542,6 +562,14 @@ async def get_current_user(
     await token_store.set_authz_version(user.id, db_ver)
 
     if int(token_ver) != db_ver or payload.get("role") != user.system_role:
+        if await _check_session_replaced(db, payload.get("sid")):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "SESSION_REPLACED",
+                    "message": "Tài khoản của bạn đã được đăng nhập trên một thiết bị khác. Phiên làm việc hiện tại đã bị đăng xuất, vui lòng đăng nhập lại.",
+                },
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "AUTHZ_VERSION_STALE", "message": "Quyền hạn đã thay đổi, cần làm mới phiên đăng nhập"},

@@ -1,6 +1,6 @@
 // REST API Client chuẩn hóa lỗi, Refresh Token Rotation và Concurrency Mutex
 
-import { ApiErrorResponse, LoginResponse } from '../types';
+import { ApiErrorResponse, LoginResponse, UserDTO } from '../types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -9,6 +9,30 @@ export const SINGLE_ACCOUNT_PER_DEVICE =
   process.env.NEXT_PUBLIC_SINGLE_ACCOUNT_PER_DEVICE !== 'false';
 
 export const AUTH_REFRESHED_EVENT = 'vptu:auth-refreshed';
+export const AUTH_KICKED_EVENT = 'vptu:auth-kicked';
+export const SESSION_KICKED_STORAGE_KEY = 'vptu_session_kicked_notice';
+
+export function setSessionKickedNotice(message: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(SESSION_KICKED_STORAGE_KEY, message);
+  } catch {
+    // ignore
+  }
+}
+
+export function consumeSessionKickedNotice(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const msg = window.sessionStorage.getItem(SESSION_KICKED_STORAGE_KEY);
+    if (msg) {
+      window.sessionStorage.removeItem(SESSION_KICKED_STORAGE_KEY);
+    }
+    return msg;
+  } catch {
+    return null;
+  }
+}
 
 const TOKEN_KEY = 'token';
 const USER_KEY = 'user';
@@ -67,14 +91,20 @@ export class ApiError extends Error {
   }
 }
 
-let refreshPromise: Promise<string | null> | null = null;
+interface RefreshAttemptResult {
+  token: string | null;
+  user?: UserDTO | null;
+  kickedMessage?: string;
+}
 
-async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+let refreshPromise: Promise<RefreshAttemptResult> | null = null;
+
+async function refreshAccessTokenSingleFlight(): Promise<RefreshAttemptResult> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshAttemptResult> => {
     try {
       const storedRefresh = !SINGLE_ACCOUNT_PER_DEVICE ? getStoredRefreshToken() : null;
       const res = await fetch(`${API_BASE}/auth/refresh`, {
@@ -84,7 +114,19 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
         ...(storedRefresh ? { body: JSON.stringify({ refresh_token: storedRefresh }) } : {}),
       });
       if (!res.ok) {
-        return null;
+        let kickedMessage: string | undefined;
+        try {
+          const errJson = await res.json();
+          const detail = errJson?.detail && typeof errJson.detail === 'object' ? errJson.detail : errJson;
+          if (detail?.code === 'SESSION_REPLACED') {
+            kickedMessage =
+              detail.message ||
+              'Tài khoản của bạn đã được đăng nhập trên một thiết bị khác. Phiên làm việc hiện tại đã bị đăng xuất, vui lòng đăng nhập lại.';
+          }
+        } catch {
+          // ignore
+        }
+        return { token: null, kickedMessage };
       }
       const data = (await res.json()) as LoginResponse;
       if (typeof window !== 'undefined' && data?.access_token) {
@@ -95,9 +137,9 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
           })
         );
       }
-      return data?.access_token || null;
+      return { token: data?.access_token || null, user: data?.user || null };
     } catch {
-      return null;
+      return { token: null };
     } finally {
       refreshPromise = null;
     }
@@ -106,11 +148,24 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
   return refreshPromise;
 }
 
-function clearAuthAndRedirectToLogin() {
+export async function tryRestoreSessionFromCookie(): Promise<{ token: string; user: UserDTO } | null> {
+  if (typeof window === 'undefined') return null;
+  const res = await refreshAccessTokenSingleFlight();
+  if (res.token && res.user) {
+    return { token: res.token, user: res.user };
+  }
+  return null;
+}
+
+function clearAuthAndRedirectToLogin(kickedMessage?: string) {
   if (typeof window !== 'undefined') {
     clearStoredAuth();
+    if (kickedMessage) {
+      setSessionKickedNotice(kickedMessage);
+      window.dispatchEvent(new CustomEvent(AUTH_KICKED_EVENT, { detail: { message: kickedMessage } }));
+    }
     if (!window.location.pathname.includes('/login')) {
-      window.location.href = '/login';
+      window.location.href = kickedMessage ? '/login?reason=replaced' : '/login';
     }
   }
 }
@@ -146,16 +201,38 @@ export async function apiClient<T>(
     normalizedEndpoint.startsWith('/auth/logout');
 
   if (res.status === 401) {
+    let errCode = 'UNAUTHORIZED';
+    let errMsg = 'Phiên làm việc đã hết hạn';
+    try {
+      const parsed = await res.json();
+      const d = parsed?.detail && typeof parsed.detail === 'object' ? parsed.detail : parsed;
+      if (d?.code) errCode = d.code;
+      if (d?.message) errMsg = d.message;
+    } catch {
+      // ignore
+    }
+
+    if (errCode === 'SESSION_REPLACED') {
+      if (!normalizedEndpoint.startsWith('/auth/login')) {
+        clearAuthAndRedirectToLogin(errMsg);
+      }
+      throw new ApiError(401, { code: 'SESSION_REPLACED', message: errMsg });
+    }
+
     if (!hasRetried && !isAuthBypassEndpoint && typeof window !== 'undefined') {
-      const newToken = await refreshAccessTokenSingleFlight();
-      if (newToken) {
+      const refreshRes = await refreshAccessTokenSingleFlight();
+      if (refreshRes.token) {
         return apiClient<T>(endpoint, options, true);
+      }
+      if (refreshRes.kickedMessage) {
+        clearAuthAndRedirectToLogin(refreshRes.kickedMessage);
+        throw new ApiError(401, { code: 'SESSION_REPLACED', message: refreshRes.kickedMessage });
       }
     }
     if (!normalizedEndpoint.startsWith('/auth/login')) {
       clearAuthAndRedirectToLogin();
     }
-    throw new ApiError(401, { code: 'UNAUTHORIZED', message: 'Phiên làm việc đã hết hạn' });
+    throw new ApiError(401, { code: errCode, message: errMsg });
   }
 
   if (!res.ok) {

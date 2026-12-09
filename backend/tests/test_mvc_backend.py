@@ -73,6 +73,7 @@ async def _test_leader_fsm_approve_outline():
         token_an = login_an.json()["access_token"]
         headers_an = {"Authorization": f"Bearer {token_an}"}
 
+        client.cookies.clear()
         login_ha = await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
         token_ha = login_ha.json()["access_token"]
         headers_ha = {"Authorization": f"Bearer {token_ha}"}
@@ -122,6 +123,7 @@ async def _test_soft_locking_and_version_conflict():
         token_ha = login_ha.json()["access_token"]
         h_ha = {"Authorization": f"Bearer {token_ha}"}
 
+        client.cookies.clear()
         login_nam = await client.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
         token_nam = login_nam.json()["access_token"]
         h_nam = {"Authorization": f"Bearer {token_nam}"}
@@ -174,6 +176,7 @@ async def _test_lead_author_create_task_by_leader_directive():
         assert res_forbidden.status_code == 403
 
         # 2. Chuyên viên chủ trì (chudinhha - STAFF) đăng nhập
+        client.cookies.clear()
         login_ha = await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
         token_ha = login_ha.json()["access_token"]
         headers_ha = {"Authorization": f"Bearer {token_ha}"}
@@ -234,8 +237,11 @@ async def _test_outline_setup_and_multi_section_document_merge():
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # Đăng nhập 3 vai trò: Chuyên viên chủ trì (user-ha), Chuyên viên phối hợp (user-nam), Lãnh đạo (user-an), Cán bộ góp ý (user-tuan)
         token_ha = (await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})).json()["access_token"]
+        client.cookies.clear()
         token_nam = (await client.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})).json()["access_token"]
+        client.cookies.clear()
         token_an = (await client.post("/api/v1/auth/login", json={"username": "nguyenvanan", "password": "Vptu@2026"})).json()["access_token"]
+        client.cookies.clear()
         token_tuan = (await client.post("/api/v1/auth/login", json={"username": "stc_reviewer", "password": "Vptu@2026"})).json()["access_token"]
 
         h_ha = {"Authorization": f"Bearer {token_ha}"}
@@ -518,7 +524,9 @@ async def _test_clean_uc01_to_uc04_workflow_zero_initial_sections():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         token_ha = (await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})).json()["access_token"]
+        client.cookies.clear()
         token_nam = (await client.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})).json()["access_token"]
+        client.cookies.clear()
         token_an = (await client.post("/api/v1/auth/login", json={"username": "nguyenvanan", "password": "Vptu@2026"})).json()["access_token"]
 
         h_ha = {"Authorization": f"Bearer {token_ha}"}
@@ -663,6 +671,7 @@ async def _test_clean_uc01_to_uc04_workflow_zero_initial_sections():
             headers=h_an
         )
 
+        client.cookies.clear()
         token_tuan = (await client.post("/api/v1/auth/login", json={"username": "stc_reviewer", "password": "Vptu@2026"})).json()["access_token"]
         h_tuan = {"Authorization": f"Bearer {token_tuan}"}
         # Góp ý 1 vào Mục II (do user-nam phụ trách)
@@ -750,7 +759,9 @@ async def _test_comment_only_allowed_in_feedback_stage_and_before_deadline():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         h_ha = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_an = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'nguyenvanan', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_tuan = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'stc_reviewer', 'password': 'Vptu@2026'})).json()['access_token']}"}
 
         task_id = (await client.post("/api/v1/tasks", json={"title": "Kiểm soát quyền góp ý theo giai đoạn", "document_type": "KE_HOACH", "leader_id": "user-an", "outline_content": "<p>Đề cương chuẩn</p>"}, headers=h_ha)).json()["id"]
@@ -787,6 +798,7 @@ async def _test_return_v2_and_request_redraft_v2_resync():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         h_ha = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_an = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'nguyenvanan', 'password': 'Vptu@2026'})).json()['access_token']}"}
 
         task_id = (await client.post("/api/v1/tasks", json={"title": "Kiểm tra RETURN_V2 và vòng lặp REQUEST_REDRAFT", "document_type": "KE_HOACH", "leader_id": "user-an", "outline_content": "<p>Đề cương chuẩn</p>"}, headers=h_ha)).json()["id"]
@@ -830,6 +842,7 @@ async def _test_to_trinh_doc_type_no_duplicate_and_zero_feedback_packaging():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         h_ha = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_an = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'nguyenvanan', 'password': 'Vptu@2026'})).json()['access_token']}"}
 
         t_res = await client.post("/api/v1/tasks", json={"title": "Tờ trình đề xuất chủ trương", "document_type": "TO_TRINH", "leader_id": "user-an", "outline_content": "<p>Đề cương Tờ trình</p>"}, headers=h_ha)
@@ -868,8 +881,11 @@ async def _test_external_user_cannot_view_unrelated_archived_task():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         h_ha = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_an = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'nguyenvanan', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_nam = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'levannam', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
         h_tuan = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'stc_reviewer', 'password': 'Vptu@2026'})).json()['access_token']}"}
 
         task_id = (await client.post("/api/v1/tasks", json={"title": "Hồ sơ lưu trữ nội bộ VPTU", "document_type": "KE_HOACH", "leader_id": "user-an", "outline_content": "<p>Đề cương nội bộ</p>"}, headers=h_ha)).json()["id"]

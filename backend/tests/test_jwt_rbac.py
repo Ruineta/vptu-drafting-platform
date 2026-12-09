@@ -142,27 +142,24 @@ async def _test_logout_revokes_jti_and_logout_all():
         assert me_after_logout.json()["detail"]["code"] == "TOKEN_REVOKED"
         assert (await c1.post("/api/v1/auth/refresh")).status_code == 401
 
-        # Chính sách A: Phiên 1 đang hoạt động -> Phiên 2 bị chặn 409 cảnh báo, chỉ vào được khi force_login=True
+        # Chính sách A: Phiên 1 đang hoạt động -> Phiên 2 từ thiết bị khác tự động thay thế và đá phiên 1 với SESSION_REPLACED
         s1 = await c1.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
         assert s1.status_code == 200
         tok1 = s1.json()["access_token"]
 
-        s2_blocked = await c2.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
-        assert s2_blocked.status_code == 409
-        assert s2_blocked.json()["detail"]["code"] == "SESSION_ALREADY_ACTIVE"
-
-        # Xác nhận đăng nhập thay thế (force_login=True) sẽ vô hiệu hóa ngay phiên 1
         s2 = await c2.post(
             "/api/v1/auth/login",
-            json={"username": "levannam", "password": "Vptu@2026", "force_login": True},
+            json={"username": "levannam", "password": "Vptu@2026"},
         )
         assert s2.status_code == 200
         tok2 = s2.json()["access_token"]
 
         r_s1_me = await c1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok1}"})
         assert r_s1_me.status_code == 401
-        assert r_s1_me.json()["detail"]["code"] == "AUTHZ_VERSION_STALE"
-        assert (await c1.post("/api/v1/auth/refresh")).status_code == 401
+        assert r_s1_me.json()["detail"]["code"] == "SESSION_REPLACED"
+        r_s1_ref = await c1.post("/api/v1/auth/refresh")
+        assert r_s1_ref.status_code == 401
+        assert r_s1_ref.json()["detail"]["code"] == "SESSION_REPLACED"
 
         all_res = await c2.post("/api/v1/auth/logout-all", headers={"Authorization": f"Bearer {tok2}"})
         assert all_res.status_code == 200
@@ -175,7 +172,7 @@ def test_concurrent_login_race_condition_zero_delay():
 
 
 async def _test_concurrent_login_race_condition_zero_delay():
-    """2 máy bắn POST /login cho cùng 1 tài khoản tại đúng 0ms: chỉ đúng 1 máy thành công (200), máy kia bị chặn (409)."""
+    """2 máy bắn POST /login cho cùng 1 tài khoản tại đúng 0ms: đều xử lý an toàn và DB luôn chỉ có đúng 1 phiên active."""
     import asyncio
     from sqlalchemy import select
     from backend.app.core.database import AsyncSessionLocal
@@ -189,10 +186,7 @@ async def _test_concurrent_login_race_condition_zero_delay():
             c2.post("/api/v1/auth/login", json={"username": "phamthulan", "password": "Vptu@2026"}),
         )
 
-    statuses = sorted([r1.status_code, r2.status_code])
-    assert statuses == [200, 409], f"Expected [200, 409] for concurrent login, got {statuses}"
-    blocked = r1 if r1.status_code == 409 else r2
-    assert blocked.json()["detail"]["code"] == "SESSION_ALREADY_ACTIVE"
+    assert r1.status_code == 200 and r2.status_code == 200, (r1.status_code, r2.status_code)
 
     async with AsyncSessionLocal() as session:
         user = (await session.execute(select(User).where(User.username == "phamthulan"))).scalar_one()
@@ -252,6 +246,7 @@ async def _test_admin_role_change_and_deactivation_invalidates_jwt():
         temp_uid = create_u.json()["id"]
 
         # Đăng nhập tài khoản tạm
+        user_client.cookies.clear()
         u_login = await user_client.post(
             "/api/v1/auth/login",
             json={"username": uname, "password": "TempPass@2026"},
@@ -334,6 +329,7 @@ async def _test_external_staff_scope_and_idor_fixes():
         assert r_ref.status_code == 403
 
         # 4. Người ngoài hồ sơ (phamthulan) bị chặn IDOR trên timeline, section detail, revisions, lock
+        client.cookies.clear()
         lan_res = await client.post("/api/v1/auth/login", json={"username": "phamthulan", "password": "Vptu@2026"})
         h_lan = {"Authorization": f"Bearer {lan_res.json()['access_token']}"}
         assert (await client.get("/api/v1/tasks/task-2026-kh-088/timeline", headers=h_lan)).status_code == 403
@@ -342,11 +338,13 @@ async def _test_external_staff_scope_and_idor_fixes():
         assert (await client.post("/api/v1/sections/sec-088-01/lock", headers=h_lan)).status_code == 403
 
         # 5. Thành viên chỉ có quyền VIEW trên sec-088-01 (levannam) không được khóa sec-088-01
+        client.cookies.clear()
         nam_res = await client.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
         h_nam = {"Authorization": f"Bearer {nam_res.json()['access_token']}"}
         assert (await client.post("/api/v1/sections/sec-088-01/lock", headers=h_nam)).status_code == 403
 
         # 6. Chống giải phóng khóa mềm của đồng nghiệp khác
+        client.cookies.clear()
         ha_res = await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
         h_ha = {"Authorization": f"Bearer {ha_res.json()['access_token']}"}
         lk = await client.post("/api/v1/sections/sec-088-03/lock", headers=h_ha)
@@ -366,6 +364,7 @@ async def _test_task_member_and_section_permission_revocation_and_audit():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         ha_login = await client.post("/api/v1/auth/login", json={"username": "chudinhha", "password": "Vptu@2026"})
+        client.cookies.clear()
         nam_login = await client.post("/api/v1/auth/login", json={"username": "levannam", "password": "Vptu@2026"})
         h_ha = {"Authorization": f"Bearer {ha_login.json()['access_token']}"}
         h_nam = {"Authorization": f"Bearer {nam_login.json()['access_token']}"}
