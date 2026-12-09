@@ -57,9 +57,7 @@ export const ConflictMergeModal: React.FC<ConflictMergeModalProps> = ({
         {/* Nội dung đối chiếu 2 cột */}
         <div className="p-6 overflow-y-auto flex-1 space-y-4">
           <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
-            <span>
-              Để tránh ghi đè làm mất công sức của đồng nghiệp, vui lòng lựa chọn phương án hợp nhất nội dung dưới đây:
-            </span>
+            <span>Chọn phương án xử lý xung đột phiên bản:</span>
             <span className="font-mono text-[11px] font-bold text-slate-500">
               Bản máy chủ: #{conflictData.server_version}
             </span>
@@ -138,7 +136,7 @@ export const ConflictMergeModal: React.FC<ConflictMergeModalProps> = ({
               className="bg-blue-700 hover:bg-blue-800 gap-1.5 shadow-sm"
             >
               <GitMerge className="w-4 h-4" />
-              Tự động hợp nhất (Auto-Merge)
+              Tự động hợp nhất
             </Button>
           </div>
         </div>

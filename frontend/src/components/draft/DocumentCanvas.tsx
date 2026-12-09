@@ -397,8 +397,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto flex flex-col items-center py-4 px-4 sm:px-8 bg-[#f0f4f9] relative">
-      {/* Nút bong bóng nổi thêm góp ý khi bôi đen chữ (Chuẩn Google Docs) */}
+    <div className="flex-1 overflow-y-auto flex flex-col items-center py-6 px-4 sm:px-8 bg-[#e8edf3] relative">
+      {/* Nút bong bóng nổi thêm góp ý khi bôi đen chữ */}
       {selectionBubble && (
         <div
           style={{ top: selectionBubble.y, left: selectionBubble.x }}
@@ -417,23 +417,12 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         </div>
       )}
 
-      {/* Thước kẻ Google Docs Ruler */}
-      <div className="w-full max-w-[850px] h-4 mb-2 flex items-center justify-between px-14 text-[10px] font-mono text-slate-400 select-none border-b border-slate-200/60 print-hide">
-        <span>1</span>
-        <span>2</span>
-        <span>3</span>
-        <span>4</span>
-        <span>5</span>
-        <span>6</span>
-        <span>7</span>
-      </div>
-
       {/* TRANG GIẤY A4 CĂN GIỮA CHUẨN THỂ THỨC (850px) */}
       <div
         id="doc-canvas"
         onMouseUp={onMouseUp}
         onClick={onDocumentClick}
-        className="w-full max-w-[850px] bg-white shadow-sm min-h-[1120px] px-6 py-8 md:px-12 md:py-12 lg:px-16 lg:py-16 text-slate-900 font-serif border border-slate-200/90 mx-auto transition-all select-text relative mb-12"
+        className="w-full max-w-[850px] bg-white shadow-xl min-h-[1120px] px-6 py-8 md:px-12 md:py-12 lg:px-16 lg:py-16 text-slate-900 font-serif border border-slate-200/90 mx-auto transition-all select-text relative mb-12"
       >
         {/* Quốc hiệu & Tiêu ngữ Đảng căn đối xứng */}
         <div id="doc-header" className="grid grid-cols-2 gap-4 text-xs font-serif mb-8 leading-snug">
@@ -579,34 +568,20 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="my-8 bg-slate-50/90 border border-slate-200 rounded-2xl p-6 sm:p-8 font-sans text-left space-y-5 print-hide"
             >
-              <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
                   <FilePlus2 className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Chưa khởi tạo nội dung Tờ trình kèm theo
-                  </h3>
-                  <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                    Tờ trình là văn bản tham mưu do <strong>Chuyên viên chủ trì ({task.lead_author.full_name})</strong> phụ trách biên soạn để trình Thường trực, Ban Thường vụ Thành ủy xem xét, quyết định ban hành văn bản dự thảo.
-                  </p>
-                </div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Chưa khởi tạo Tờ trình kèm theo
+                </h3>
               </div>
 
-              <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-2.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Bố cục 04 phần chuẩn của Tờ trình (Hướng dẫn 36-HD/VPTW)
-                </p>
-                <ul className="space-y-2 text-sm text-slate-800">
-                  {STANDARD_TO_TRINH_SECTIONS.map((s, i) => (
-                    <li key={s.code} className="flex items-start gap-2.5">
-                      <span className="w-5 h-5 rounded bg-blue-50 text-blue-700 font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                        {i + 1}
-                      </span>
-                      <div>
-                        <p className="font-semibold text-slate-900">{s.title}</p>
-                        <p className="text-xs text-slate-500">{s.description}</p>
-                      </div>
+              <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-2">
+                <ul className="space-y-1.5 text-sm text-slate-800">
+                  {STANDARD_TO_TRINH_SECTIONS.map((s) => (
+                    <li key={s.code} className="font-semibold text-slate-800">
+                      {s.title}
                     </li>
                   ))}
                 </ul>

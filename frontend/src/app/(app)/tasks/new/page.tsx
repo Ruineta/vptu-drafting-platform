@@ -105,9 +105,7 @@ export default function NewTaskPage() {
           <AlertCircle className="w-12 h-12 text-amber-600 mx-auto mb-3" />
           <h2 className="text-base font-bold text-slate-900">Không có quyền khởi tạo hồ sơ</h2>
           <p className="text-sm text-slate-600 mt-2 mb-4 leading-relaxed">
-            {isExternalDept
-              ? `Tài khoản của bạn thuộc ${user?.department?.name || 'đơn vị ngoài'}. Theo thiết kế phân quyền hệ thống Văn phòng Thành ủy Hà Nội, cán bộ đơn vị phối hợp bên ngoài chỉ tham gia Tổ Biên tập đóng góp ý kiến phản biện khi dự thảo được phát hành.`
-              : 'Theo thiết kế quy trình, chức năng Khởi tạo hồ sơ dự thảo chỉ dành cho Chuyên viên các phòng ban chuyên môn chủ trì (Phòng Tổng hợp, Phòng Kinh tế, Phòng Văn hóa – Xã hội) hoặc Lãnh đạo Văn phòng.'}
+            Tài khoản hiện tại không có thẩm quyền khởi tạo hồ sơ dự thảo mới.
           </p>
           <Link href="/">
             <Button variant="outline" size="sm">
@@ -162,16 +160,16 @@ export default function NewTaskPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <div className="flex items-center gap-2 text-xs text-slate-500">
-        <Link href="/tasks" className="hover:text-brand-700 flex items-center gap-1 font-medium">
-          <ArrowLeft className="w-3.5 h-3.5" /> Danh sách hồ sơ
+        <Link href="/" className="hover:text-blue-700 flex items-center gap-1 font-medium">
+          <ArrowLeft className="w-3.5 h-3.5" /> Bàn làm việc
         </Link>
         <span>/</span>
-        <span className="font-semibold text-slate-700">Khởi tạo hồ sơ dự thảo mới</span>
+        <span className="font-semibold text-slate-700">Khởi tạo hồ sơ mới</span>
       </div>
 
       <Card className="border-slate-200">
         <h1 className="text-lg font-bold text-slate-900 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
-          <PlusCircle className="w-5 h-5 text-brand-700" />
+          <PlusCircle className="w-5 h-5 text-blue-700" />
           Khởi tạo hồ sơ dự thảo văn bản
         </h1>
 
@@ -220,9 +218,9 @@ export default function NewTaskPage() {
               />
               <div className="mt-2 space-y-2">
                 <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-300 rounded-md text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 cursor-pointer transition shadow-2xs">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 cursor-pointer transition shadow-2xs">
                     <Paperclip className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Chọn tệp đính kèm (có thể chọn nhiều)</span>
+                    <span>Chọn tệp đính kèm</span>
                     <input
                       type="file"
                       multiple
@@ -231,11 +229,6 @@ export default function NewTaskPage() {
                       onChange={handleFileSelect}
                     />
                   </label>
-                  {attachedFiles.length === 0 && (
-                    <span className="text-xs text-slate-400 italic">
-                      Chưa đính kèm tệp nào
-                    </span>
-                  )}
                 </div>
 
                 {attachedFiles.length > 0 && (

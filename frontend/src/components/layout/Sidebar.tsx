@@ -67,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false }) => {
       )}
     >
       {/* Navigation Links */}
-      <nav className="flex-1 p-2 space-y-1.5 overflow-y-auto">
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {menuItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -79,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false }) => {
                 'flex items-center rounded-lg text-sm font-medium transition-colors',
                 isCollapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2.5',
                 item.active
-                  ? 'bg-blue-50 text-blue-700 font-semibold border border-blue-200 shadow-2xs'
+                  ? 'bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 shadow-2xs'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               )}
             >

@@ -210,11 +210,8 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
               </div>
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Thiết lập đề mục & Phân công biên soạn
+                  Thiết lập đề mục
                 </h2>
-                <p className="text-sm text-slate-600 mt-0.5">
-                  Đề cương đã được Lãnh đạo phê duyệt. Tạo danh sách đề mục và phân công cán bộ phụ trách cho từng đề mục trước khi bắt đầu soạn thảo.
-                </p>
               </div>
             </div>
 
@@ -456,36 +453,31 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
 
           {/* Thanh lưu & Bắt đầu soạn thảo */}
           {canEditSetup && (
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">
-                Mọi đề mục cần được gán cán bộ phụ trách trước khi chuyển sang giai đoạn soạn thảo.
-              </p>
-              <div className="flex items-center gap-2.5">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={saving}
+                onClick={onSaveSections}
+                className="gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Lưu cấu trúc
+              </Button>
+              {onStartDrafting && task.allowed_actions.includes('START_DRAFTING') && (
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="primary"
                   loading={saving}
-                  onClick={onSaveSections}
-                  className="gap-1.5"
+                  onClick={onStartDrafting}
+                  className="gap-1.5 bg-blue-700 hover:bg-blue-800"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  Lưu cấu trúc & Phân công
+                  <Play className="w-3.5 h-3.5" />
+                  Bắt đầu soạn thảo
                 </Button>
-                {onStartDrafting && task.allowed_actions.includes('START_DRAFTING') && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    loading={saving}
-                    onClick={onStartDrafting}
-                    className="gap-1.5 bg-blue-700 hover:bg-blue-800"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    Bắt đầu soạn thảo
-                  </Button>
-                )}
-              </div>
+              )}
             </div>
           )}
         </div>

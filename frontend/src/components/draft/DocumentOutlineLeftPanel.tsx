@@ -71,7 +71,7 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
         <div className="flex items-center gap-2 min-w-0">
           <Layers className="w-4 h-4 text-blue-600 shrink-0" />
           <span className="font-semibold text-xs text-slate-800 tracking-tight">
-            Mục lục văn bản
+            Mục lục
           </span>
           <span className="text-[11px] font-mono text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded">
             {sections.length}
@@ -88,11 +88,8 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
         </button>
       </div>
 
-      {/* 2. Tabs chuyển đổi Dự thảo chính / Tờ trình kèm theo / Bảng tiếp thu - giải trình */}
-      <div className="p-2 border-b border-slate-100 bg-slate-50/30 space-y-1.5">
-        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2">
-          Bộ hồ sơ văn bản
-        </p>
+      {/* 2. Tabs chuyển đổi Dự thảo chính / Tờ trình kèm theo */}
+      <div className="p-2 border-b border-slate-100 bg-slate-50/30">
         <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
           <button
             type="button"
@@ -231,15 +228,6 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
         )}
       </div>
 
-      {/* 4. Footer thông tin vắn tắt */}
-      <div className="p-2.5 border-t border-slate-100 bg-slate-50/50 text-[11px] text-slate-500 flex items-center justify-between">
-        <span className="truncate max-w-[170px]" title={kind === 'TO_TRINH' ? 'Tờ trình kèm theo' : documentTypeLabel}>
-          {kind === 'TO_TRINH' ? 'Tờ trình kèm theo' : documentTypeLabel}
-        </span>
-        <span className="font-mono text-[10px] text-slate-400">
-          {kind === 'TO_TRINH' ? '36-HD/VPTW' : 'Nghị định 30'}
-        </span>
-      </div>
     </aside>
   );
 };

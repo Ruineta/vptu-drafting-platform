@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { TaskDetailDTO, SectionDTO, CommentDTO, SuggestionDTO, UserDTO, TaskRole } from '@/lib/types';
+import { TaskDetailDTO, SectionDTO, CommentDTO, UserDTO, TaskRole } from '@/lib/types';
 import { RightRailTab, DraftCommentState } from './types';
 import { Button } from '@/components/ui/Button';
 import { tasksApi, usersApi } from '@/lib/api';
@@ -14,15 +14,12 @@ import {
   X,
   ChevronRight,
   Send,
-  Sparkles,
   Check,
   Eye,
-  Download,
   FileText,
   Plus,
   Trash2,
   CornerDownRight,
-  TableProperties,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -36,8 +33,6 @@ interface DraftSideDrawerProps {
   activeCommentId: string | null;
   draftComment: DraftCommentState | null;
   canComment: boolean;
-  aiLoadingCommentId: string | null;
-  aiSuggestions: Record<string, SuggestionDTO>;
   onScrollToSection: (secId: string) => void;
   onDraftCommentChange: (comment: DraftCommentState | null) => void;
   onSaveDraftComment: () => void;
@@ -48,8 +43,6 @@ interface DraftSideDrawerProps {
     explanation?: string
   ) => Promise<void> | void;
   onReplyComment?: (parentComment: CommentDTO, content: string) => Promise<void> | void;
-  onOpenFeedbackMatrix?: () => void;
-  onGetAiSuggestion: (commentId: string) => void;
   onPreviewAttachment?: (att: any) => void;
   onReferenceAdded?: () => void;
 }
@@ -64,16 +57,12 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
   activeCommentId,
   draftComment,
   canComment,
-  aiLoadingCommentId,
-  aiSuggestions,
   onScrollToSection,
   onDraftCommentChange,
   onSaveDraftComment,
   onCommentCardClick,
   onResolveComment,
   onReplyComment,
-  onOpenFeedbackMatrix,
-  onGetAiSuggestion,
   onPreviewAttachment,
   onReferenceAdded,
 }) => {
@@ -186,10 +175,10 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
           {activeRightTab === 'comments' && <MessageSquare className="w-4 h-4 text-blue-700" />}
 
           <span>
-            {activeRightTab === 'outline' && 'Mục lục văn bản'}
-            {activeRightTab === 'members' && `Nhân sự tham gia (${task.members.length})`}
-            {activeRightTab === 'attachments' && 'Tài liệu liên quan & Chỉ đạo'}
-            {activeRightTab === 'comments' && `Góp ý phản biện neo ngữ cảnh (${comments.length})`}
+            {activeRightTab === 'outline' && 'Mục lục'}
+            {activeRightTab === 'members' && `Nhân sự (${task.members.length})`}
+            {activeRightTab === 'attachments' && 'Tệp đính kèm'}
+            {activeRightTab === 'comments' && `Góp ý (${comments.length})`}
           </span>
         </span>
 
@@ -476,10 +465,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                   </button>
                 </div>
 
-                <div className="border-l-2 border-amber-500 bg-amber-50/70 p-2.5 rounded text-xs italic text-slate-800 font-serif leading-relaxed">
-                  <span className="font-semibold text-amber-800 not-italic mr-1 text-[11px] block font-sans">
-                    Đoạn văn trích dẫn neo:
-                  </span>
+                <div className="border-l-2 border-amber-500 bg-amber-50/70 p-2 rounded text-xs italic text-slate-800 font-serif leading-relaxed">
                   “{draftComment.anchorText}”
                 </div>
 
@@ -514,53 +500,28 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                   </Button>
                 </div>
               </div>
-            ) : (
-              <div className="p-3 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 text-slate-700 space-y-2">
-                <p className="text-[11px] leading-relaxed">
-                  💡 <strong>Cách góp ý:</strong> Dùng chuột bôi đen trực tiếp bất kỳ đoạn câu chữ nào trong văn bản rồi bấm nút <strong>&quot;Thêm góp ý&quot;</strong> nổi lên.
-                </p>
-                {canComment && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const firstSec = sections[0];
-                      if (firstSec) {
-                        onDraftCommentChange({
-                          sectionId: firstSec.id,
-                          anchorText: firstSec.title,
-                          content: '',
-                        });
-                      }
-                    }}
-                    className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 flex items-center gap-1"
-                  >
-                    <span>+ Hoặc thêm góp ý chung cho đề mục</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Lối mở nhanh Bảng tổng hợp tiếp thu - giải trình */}
-            {onOpenFeedbackMatrix && comments.length > 0 && (
-              <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-blue-950">
-                    Bảng tiếp thu - giải trình tự động
-                  </p>
-                  <p className="text-[10px] text-blue-700">
-                    Đã chốt {comments.filter((c) => c.status === 'RESOLVED').length}/{comments.length} ý kiến góp ý
-                  </p>
-                </div>
+            ) : canComment ? (
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <span className="text-[11px] text-slate-500">Bôi đen văn bản để góp ý</span>
                 <button
                   type="button"
-                  onClick={onOpenFeedbackMatrix}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 shadow-2xs transition cursor-pointer"
+                  onClick={() => {
+                    const firstSec = sections[0];
+                    if (firstSec) {
+                      onDraftCommentChange({
+                        sectionId: firstSec.id,
+                        anchorText: firstSec.title,
+                        content: '',
+                      });
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 inline-flex items-center gap-1 shrink-0"
                 >
-                  <TableProperties className="w-3.5 h-3.5" />
-                  <span>Mở bảng</span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Thêm góp ý</span>
                 </button>
               </div>
-            )}
+            ) : null}
 
             {/* Danh sách thẻ góp ý phản biện neo ngữ cảnh (Thread Comment) */}
             <div className="space-y-3">
@@ -596,9 +557,6 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                         return nonAuthorReplies[nonAuthorReplies.length - 1].content.trim();
                       }
                       return comment.replies[comment.replies.length - 1].content.trim();
-                    }
-                    if (aiSuggestions[comment.id]?.justification) {
-                      return aiSuggestions[comment.id].justification;
                     }
                     return '';
                   };
@@ -666,9 +624,6 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                           className="border-l-2 border-amber-500 bg-amber-50/70 p-2 rounded text-xs italic text-slate-800 font-serif leading-relaxed"
                           title="Nhấp để cuộn tới đoạn này trong văn bản"
                         >
-                          <span className="font-semibold text-amber-800 not-italic mr-1 text-[10px] block font-sans">
-                            Đoạn trích neo:
-                          </span>
                           “{c.anchor_text}”
                         </div>
                       )}
@@ -677,27 +632,6 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                       <p className="text-slate-800 text-xs leading-relaxed font-sans">
                         {c.content}
                       </p>
-
-                      {/* Khối gợi ý AI Copilot nếu đã phân tích */}
-                      {aiSuggestions[c.id] && (
-                        <div className="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 space-y-1.5 text-xs animate-in fade-in duration-150">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-blue-900 flex items-center gap-1 text-[11px]">
-                              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                              Gợi ý tiếp thu của AI
-                            </span>
-                            <span className="text-[10px] font-mono text-blue-700">
-                              Độ tin cậy: {Math.round((aiSuggestions[c.id].confidence || 0.9) * 100)}%
-                            </span>
-                          </div>
-                          <p className="text-slate-700 text-[11px] leading-relaxed">
-                            <strong>Đề xuất câu chữ:</strong> {aiSuggestions[c.id].suggested_text}
-                          </p>
-                          <p className="text-slate-500 text-[10px] italic">
-                            Lý do: {aiSuggestions[c.id].justification}
-                          </p>
-                        </div>
-                      )}
 
                       {/* Luồng trao đổi (Thread Replies) chuẩn Google Docs */}
                       {c.replies && c.replies.length > 0 && (
@@ -731,7 +665,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                       {isResolved && c.explanation && !isResolvingThis && (
                         <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-1">
                           <span className="text-[10px] font-bold text-emerald-900 block">
-                            ✓ Nội dung đã tự động ghi vào Bảng tiếp thu - giải trình:
+                            Giải trình:
                           </span>
                           <p className="text-[11px] text-emerald-950 leading-relaxed">
                             {c.explanation}
@@ -838,13 +772,13 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
 
                           <div>
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                              Nội dung giải trình (tự động lấy từ phản hồi trên thread):
+                              Nội dung giải trình:
                             </label>
                             <textarea
                               rows={2}
                               value={resolveExplanation}
                               onChange={(e) => setResolveExplanation(e.target.value)}
-                              placeholder="Nhập nội dung giải trình (hoặc để trống hệ thống sẽ tự lấy comment trả lời trên thread)..."
+                              placeholder="Nhập nội dung giải trình..."
                               className="w-full p-2 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
                             />
                           </div>
@@ -886,24 +820,9 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                         </div>
                       )}
 
-                      {/* Các nút hành động: Gợi ý AI & Chốt tiếp thu/giải trình */}
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                        <button
-                          type="button"
-                          disabled={aiLoadingCommentId === c.id}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onGetAiSuggestion(c.id);
-                          }}
-                          className="text-[11px] text-blue-700 hover:text-blue-900 font-semibold flex items-center gap-1 hover:underline disabled:opacity-50"
-                        >
-                          <Sparkles className="w-3 h-3 text-blue-600" />
-                          <span>
-                            {aiLoadingCommentId === c.id ? 'AI đang phân tích...' : 'AI gợi ý tiếp thu'}
-                          </span>
-                        </button>
-
-                        {canUserResolve && !isResolvingThis && (
+                      {/* Nút Chốt tiếp thu/giải trình */}
+                      {canUserResolve && !isResolvingThis && (
+                        <div className="flex items-center justify-end pt-2 border-t border-slate-100">
                           <Button
                             size="sm"
                             variant="outline"
@@ -928,8 +847,8 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                             <Check className="w-3 h-3 mr-1 text-emerald-600" />
                             {isResolved ? 'Sửa giải trình' : 'Tiếp thu / Giải trình'}
                           </Button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })

@@ -73,14 +73,9 @@ export default function DashboardPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Tiêu đề & Nút khởi tạo nhanh */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Bàn làm việc
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Tổng quan tiến độ và danh mục hồ sơ dự thảo văn bản
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+          Bàn làm việc
+        </h1>
 
         {((user?.system_role === 'STAFF' && user?.department?.code !== 'SO_TAI_CHINH') || user?.system_role === 'LEADER' || user?.system_role === 'ADMIN') && (
           <Link href="/tasks/new">
@@ -93,43 +88,43 @@ export default function DashboardPage() {
 
       {/* Thẻ KPI thống kê */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="flex items-center gap-4 border-l-4 border-l-slate-600">
-          <div className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-700">
+        <Card className="flex items-center gap-3.5 p-4">
+          <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
             <FileText className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-sm text-slate-500 font-medium">Tổng số hồ sơ</p>
-            <p className="text-2xl font-bold text-slate-900">{stats.total}</p>
+            <p className="text-xs text-slate-500 font-medium">Tổng số hồ sơ</p>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">{stats.total}</p>
           </div>
         </Card>
 
-        <Card className="flex items-center gap-4 border-l-4 border-l-amber-600">
-          <div className="w-11 h-11 rounded-full bg-amber-50 flex items-center justify-center text-amber-700">
+        <Card className="flex items-center gap-3.5 p-4">
+          <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
             <Clock className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-sm text-slate-500 font-medium">Đang triển khai</p>
-            <p className="text-2xl font-bold text-amber-900">{stats.in_progress}</p>
+            <p className="text-xs text-slate-500 font-medium">Đang triển khai</p>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">{stats.in_progress}</p>
           </div>
         </Card>
 
-        <Card className="flex items-center gap-4 border-l-4 border-l-blue-700">
-          <div className="w-11 h-11 rounded-full bg-blue-50 flex items-center justify-center text-blue-700">
+        <Card className="flex items-center gap-3.5 p-4">
+          <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
             <AlertCircle className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-sm text-slate-500 font-medium">Chờ tôi xử lý</p>
-            <p className="text-2xl font-bold text-blue-900">{stats.waiting_me}</p>
+            <p className="text-xs text-slate-500 font-medium">Chờ tôi xử lý</p>
+            <p className="text-2xl font-bold text-blue-700 tabular-nums">{stats.waiting_me}</p>
           </div>
         </Card>
 
-        <Card className="flex items-center gap-4 border-l-4 border-l-emerald-600">
-          <div className="w-11 h-11 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-700">
+        <Card className="flex items-center gap-3.5 p-4">
+          <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-sm text-slate-500 font-medium">Đã hoàn thành</p>
-            <p className="text-2xl font-bold text-emerald-900">{stats.finalized}</p>
+            <p className="text-xs text-slate-500 font-medium">Đã hoàn thành</p>
+            <p className="text-2xl font-bold text-emerald-700 tabular-nums">{stats.finalized}</p>
           </div>
         </Card>
       </div>
@@ -145,10 +140,10 @@ export default function DashboardPage() {
                 placeholder="Tìm mã số hoặc tên văn bản..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-md text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                className="w-full h-9 pl-9 pr-3 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:outline-none"
               />
             </div>
-            <Button type="submit" size="sm" variant="secondary" className="px-4 py-2 text-sm">
+            <Button type="submit" size="sm" variant="secondary" className="h-9 px-4 text-sm">
               Tìm
             </Button>
           </form>
@@ -183,7 +178,7 @@ export default function DashboardPage() {
                       <td className="py-3.5 px-3 text-left font-mono font-bold text-blue-700 whitespace-nowrap">
                         {t.task_code}
                       </td>
-                      <td className="py-3.5 px-3 text-left max-w-sm">
+                      <td className="py-3.5 px-3 text-left">
                         <Link
                           href={`/tasks/${t.id}/draft`}
                           className="font-semibold text-slate-900 hover:text-blue-700 block line-clamp-2 leading-relaxed"

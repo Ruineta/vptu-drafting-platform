@@ -22,10 +22,8 @@ export default function CompletedArchivePage() {
   const loadArchive = async (targetPage = page) => {
     try {
       setLoading(true);
-      console.log(`[Kho lưu trữ] Tải danh sách hồ sơ: trang ${targetPage}, từ khóa "${searchTerm || ''}"...`);
       const res = await tasksApi.archive(searchTerm || undefined, targetPage, pageSize);
       const items = Array.isArray(res) ? res : (res as any)?.items || [];
-      console.log(`[Kho lưu trữ] Nhận được ${items.length} hồ sơ.`);
       setTasks(items);
       const tot = (res as any)?.total ?? items.length;
       const tPages = (res as any)?.totalPages ?? Math.max(1, Math.ceil(tot / pageSize));
@@ -33,7 +31,6 @@ export default function CompletedArchivePage() {
       setTotalPages(tPages);
       setPage(targetPage);
     } catch (err: any) {
-      console.error('[Kho lưu trữ] Lỗi khi tải:', err);
       alert(err.message || 'Lỗi tải kho lưu trữ');
     } finally {
       setLoading(false);
@@ -51,37 +48,32 @@ export default function CompletedArchivePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-stone-900 flex items-center gap-2">
-          <Archive className="w-6 h-6 text-brand-700" />
-          Kho lưu trữ
-        </h1>
-        <p className="text-xs text-stone-500 mt-1">
-          Lưu trữ các bộ hồ sơ văn bản đã được đóng gói và ban hành
-        </p>
-      </div>
+      <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center gap-2">
+        <Archive className="w-6 h-6 text-blue-700" />
+        Kho lưu trữ
+      </h1>
 
       <Card>
         <form onSubmit={handleSearch} className="flex gap-2 w-full sm:w-96 mb-4">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               placeholder="Tìm kiếm hồ sơ đã hoàn thành..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 border border-stone-300 rounded-md text-xs focus:ring-1 focus:ring-brand-500 focus:outline-none"
+              className="w-full h-9 pl-9 pr-3 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:outline-none"
             />
           </div>
-          <Button type="submit" size="sm" variant="secondary">
-            Tìm kiếm
+          <Button type="submit" size="sm" variant="secondary" className="h-9 px-4 text-sm">
+            Tìm
           </Button>
         </form>
 
         {loading ? (
-          <div className="text-center py-12 text-xs text-stone-500">Đang tải kho lưu trữ...</div>
+          <div className="text-center py-12 text-sm text-slate-500">Đang tải kho lưu trữ...</div>
         ) : tasks.length === 0 ? (
-          <div className="text-center py-12 text-stone-400 text-xs">
+          <div className="text-center py-12 text-slate-400 text-sm">
             Chưa có hồ sơ văn bản nào hoàn thành đóng gói trong kho lưu trữ.
           </div>
         ) : (
@@ -104,7 +96,7 @@ export default function CompletedArchivePage() {
                       <td className="py-3.5 px-3 text-left font-mono font-bold text-blue-700 whitespace-nowrap">
                         {t.task_code}
                       </td>
-                      <td className="py-3.5 px-3 text-left max-w-sm">
+                      <td className="py-3.5 px-3 text-left">
                         <Link
                           href={`/tasks/${t.id}/draft`}
                           className="font-semibold text-slate-900 hover:text-blue-700 block line-clamp-2 leading-relaxed"

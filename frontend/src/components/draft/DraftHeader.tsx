@@ -5,11 +5,8 @@ import { TaskDetailDTO } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import {
   FileText,
-  X,
   ArrowLeft,
   Download,
-  Printer,
-  Save,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { ACTION_LABELS, FSM_TRANSITION_ACTIONS } from '@/lib/constants';
@@ -93,15 +90,6 @@ export const DraftHeader: React.FC<DraftHeaderProps> = ({
             );
           })}
 
-        {/* Nút đóng [X] */}
-        <button
-          type="button"
-          onClick={onExitRequest}
-          className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition ml-1"
-          title="Đóng (Esc)"
-        >
-          <X className="w-4 h-4" />
-        </button>
       </div>
     </header>
   );

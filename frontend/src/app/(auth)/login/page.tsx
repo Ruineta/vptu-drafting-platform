@@ -4,7 +4,11 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { authApi } from '@/lib/api';
-import { SINGLE_ACCOUNT_PER_DEVICE } from '@/lib/api/client';
+import {
+  SINGLE_ACCOUNT_PER_DEVICE,
+  consumeSessionKickedNotice,
+  tryRestoreSessionFromCookie,
+} from '@/lib/api/client';
 import { DemoAccountDTO } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Lock, UserCheck, ArrowRight, AlertTriangle } from 'lucide-react';
@@ -74,15 +78,33 @@ export default function LoginPage() {
   const [password, setPassword] = useState('Vptu@2026');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
-  const [sessionConflict, setSessionConflict] = useState<string | null>(null);
+  const [kickedWarning, setKickedWarning] = useState<string | null>(null);
   const [deviceBlocked, setDeviceBlocked] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountDTO[]>([]);
 
-  const { user, login, logout } = useAuth();
+  const { user, isLoading: authLoading, login, logout, refreshUser } = useAuth();
   const router = useRouter();
   const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
-  const isLocalDeviceBlocked = SINGLE_ACCOUNT_PER_DEVICE && Boolean(user);
+
+  useEffect(() => {
+    if (SINGLE_ACCOUNT_PER_DEVICE && !authLoading && user) {
+      router.replace(user.system_role === 'ADMIN' ? '/admin' : '/');
+    }
+  }, [authLoading, user, router]);
+
+  useEffect(() => {
+    const notice = consumeSessionKickedNotice();
+    if (notice) {
+      setKickedWarning(notice);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.location.search.includes('reason=replaced')) {
+      setKickedWarning(
+        'Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Phiên làm việc trên máy này đã tự động kết thúc, vui lòng đăng nhập lại.'
+      );
+    }
+  }, []);
 
   useEffect(() => {
     if (isDemo) {
@@ -96,10 +118,7 @@ export default function LoginPage() {
     }
   }, [isDemo]);
 
-  const performLogin = async (forceLogin = false) => {
-    if (isLocalDeviceBlocked) {
-      return;
-    }
+  const performLogin = async () => {
     if (!username || !password) {
       setError('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu');
       return;
@@ -108,9 +127,9 @@ export default function LoginPage() {
     try {
       setLoading(true);
       setError('');
-      setSessionConflict(null);
+      setKickedWarning(null);
       setDeviceBlocked(null);
-      const loggedInUser = await login(username, password, forceLogin);
+      const loggedInUser = await login(username, password, true);
       if (loggedInUser.system_role === 'ADMIN') {
         router.push('/admin');
       } else {
@@ -118,12 +137,14 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       if (err?.code === 'DEVICE_ALREADY_LOGGED_IN') {
+        const restored = await tryRestoreSessionFromCookie();
+        if (restored?.user) {
+          await refreshUser();
+          router.replace(restored.user.system_role === 'ADMIN' ? '/admin' : '/');
+          return;
+        }
         setDeviceBlocked(
           err.message || 'Thiết bị này đang đăng nhập một tài khoản khác. Vui lòng đăng xuất trước.'
-        );
-      } else if (err?.code === 'SESSION_ALREADY_ACTIVE' || err?.status === 409) {
-        setSessionConflict(
-          err.message || 'Tài khoản này đang được sử dụng trên một thiết bị khác.'
         );
       } else {
         setError(err.message || 'Tên đăng nhập hoặc mật khẩu không chính xác');
@@ -150,8 +171,21 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await performLogin(false);
+    await performLogin();
   };
+
+  if (SINGLE_ACCOUNT_PER_DEVICE && (authLoading || user)) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-slate-100 font-sans">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-medium text-slate-600">
+            {user ? 'Đang chuyển vào tài khoản hiện tại trên thiết bị...' : 'Đang kiểm tra phiên đăng nhập...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const handleQuickSelect = (uname: string) => {
     setUsername(uname);
@@ -236,7 +270,7 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+              <div className="flex items-center text-xs text-slate-600 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -246,38 +280,19 @@ export default function LoginPage() {
                   />
                   <span>Ghi nhớ đăng nhập</span>
                 </label>
-                <span className="text-[11px] text-slate-400">Mật khẩu: Vptu@2026</span>
               </div>
 
-              {isLocalDeviceBlocked && user && (
-                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
-                  <div className="flex items-start gap-2 font-medium">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      Thiết bị này đang đăng nhập tài khoản <strong>{user.full_name}</strong> ({user.username}). Vui lòng đăng xuất trước khi đăng nhập tài khoản khác.
-                    </span>
+              {kickedWarning && (
+                <div className="p-3.5 rounded-lg bg-red-50 border border-red-300 text-xs text-red-900 space-y-1">
+                  <div className="flex items-center gap-2 font-bold text-red-800">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>Phiên đăng nhập trước đã kết thúc</span>
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => router.push(user.system_role === 'ADMIN' ? '/admin' : '/')}
-                      className="flex-1 py-2 px-3 rounded-md bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs transition-colors"
-                    >
-                      Quay về Bàn làm việc
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={handleLogoutActiveDevice}
-                      className="flex-1 py-2 px-3 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors disabled:opacity-60"
-                    >
-                      Đăng xuất tài khoản hiện tại
-                    </button>
-                  </div>
+                  <p className="leading-relaxed pl-6">{kickedWarning}</p>
                 </div>
               )}
 
-              {deviceBlocked && !isLocalDeviceBlocked && (
+              {deviceBlocked && (
                 <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
                   <div className="flex items-start gap-2 font-medium">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -294,23 +309,6 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {sessionConflict && (
-                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2.5">
-                  <div className="flex items-start gap-2 font-medium">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>{sessionConflict}</span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => performLogin(true)}
-                    className="w-full py-2 px-3 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition-colors disabled:opacity-60"
-                  >
-                    Đăng xuất thiết bị kia và tiếp tục đăng nhập
-                  </button>
-                </div>
-              )}
-
               {error && (
                 <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
                   {error}
@@ -320,7 +318,6 @@ export default function LoginPage() {
               <Button
                 type="submit"
                 variant="primary"
-                disabled={isLocalDeviceBlocked}
                 className="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm rounded-lg shadow-sm transition-all disabled:opacity-50"
                 loading={loading}
               >
@@ -330,49 +327,39 @@ export default function LoginPage() {
             </form>
           </div>
 
-          {/* Danh sách Tài khoản Demo */}
+          {/* Danh sách Tài khoản Demo gọn 2 cột */}
           <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-2.5">
               <UserCheck className="w-4 h-4 text-blue-700" />
               <span>Tài khoản demo</span>
             </div>
 
-            <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
               {DEFAULT_DEMO_ACCOUNTS.map((acc) => {
                 const isSelected = username === acc.username;
+                const shortRole =
+                  acc.username === 'chudinhha'
+                    ? 'Chủ trì'
+                    : acc.username === 'nguyenvanan'
+                      ? 'Lãnh đạo'
+                      : acc.username === 'hoangquocbao'
+                        ? 'Quản trị'
+                        : acc.username === 'stc_reviewer'
+                          ? 'Góp ý'
+                          : 'Phối hợp';
                 return (
                   <button
                     key={acc.username}
                     type="button"
                     onClick={() => handleQuickSelect(acc.username)}
-                    className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-start justify-between gap-2 ${
+                    className={`w-full text-left px-3 py-2 rounded-xl border transition-all ${
                       isSelected
-                        ? 'border-blue-500 bg-blue-50/70'
+                        ? 'border-blue-500 bg-blue-50/80 ring-1 ring-blue-500/20'
                         : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50 bg-white'
                     }`}
                   >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-bold text-slate-900">
-                          {acc.full_name}
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          {acc.department_name}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        {acc.position_title}
-                      </p>
-                      <p className="text-[10px] text-blue-700 font-medium mt-0.5">
-                        {acc.role_description}
-                      </p>
-                    </div>
-
-                    <div className="text-right shrink-0 mt-0.5">
-                      <span className="text-[11px] font-mono text-blue-700 font-semibold bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                        {acc.username}
-                      </span>
-                    </div>
+                    <p className="text-xs font-bold text-slate-900 truncate">{acc.full_name}</p>
+                    <p className="text-[11px] text-blue-700 font-medium truncate mt-0.5">{shortRole}</p>
                   </button>
                 );
               })}

@@ -9,7 +9,7 @@ export const Card: React.FC<CardProps> = ({ children, className, hoverable, ...p
   return (
     <div
       className={clsx(
-        'bg-white rounded-lg border border-stone-200 shadow-sm p-4 sm:p-5',
+        'bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 sm:p-5',
         hoverable && 'transition-shadow hover:shadow-md cursor-pointer',
         className
       )}
@@ -26,7 +26,7 @@ export const CardHeader: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   ...props
 }) => {
   return (
-    <div className={clsx('border-b border-stone-100 pb-3 mb-4', className)} {...props}>
+    <div className={clsx('border-b border-slate-100 pb-3 mb-4', className)} {...props}>
       {children}
     </div>
   );
@@ -38,7 +38,7 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement>> = ({
   ...props
 }) => {
   return (
-    <h3 className={clsx('text-base font-semibold text-stone-900', className)} {...props}>
+    <h3 className={clsx('text-base font-semibold text-slate-900', className)} {...props}>
       {children}
     </h3>
   );

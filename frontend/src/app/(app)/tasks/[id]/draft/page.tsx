@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useTaskWorkspace } from '@/context/TaskWorkspaceContext';
 import { useAuth } from '@/context/AuthContext';
 import { sectionsApi, commentsApi, outlineApi, feedbackApi } from '@/lib/api';
+import { getStoredToken } from '@/lib/api/client';
 import {
   SectionDTO,
   SectionRevisionDTO,
   CommentDTO,
   FeedbackItemDTO,
   DiffOp,
-  SuggestionDTO,
   VersionConflictData,
   OutlineSectionDTO,
 } from '@/lib/types';
@@ -88,8 +88,6 @@ export default function CollaborativeDraftPage() {
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubbleState | null>(null);
   const [draftComment, setDraftComment] = useState<DraftCommentState | null>(null);
-  const [aiLoadingCommentId, setAiLoadingCommentId] = useState<string | null>(null);
-  const [aiSuggestions, setAiSuggestions] = useState<Record<string, SuggestionDTO>>({});
 
   // Active editing section
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
@@ -1228,10 +1226,6 @@ export default function CollaborativeDraftPage() {
     }
   };
 
-  const handleGetAiSuggestion = async (_commentId: string) => {
-    // Tính năng AI đã được tách khỏi phạm vi hệ thống
-  };
-
   // Xử lý click vào văn bản (thoát box soạn thảo nếu click ra ngoài box đề mục)
   const handleDocumentClick = (e: React.MouseEvent) => {
     // Nếu click ra ngoài bất kỳ box section nào
@@ -1276,9 +1270,33 @@ export default function CollaborativeDraftPage() {
     scrollToSection(c.section_id);
   };
 
-  // Xuất file Word
-  const handleExportDocx = () => {
-    alert(`Đang xuất tệp Word (.docx) chuẩn thể thức cho ${task?.task_code}.`);
+  // Xuất file Word (.docx) từ Backend
+  const handleExportDocx = async () => {
+    if (!task) return;
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+      const token = getStoredToken();
+      const res = await fetch(`${apiBase}/tasks/${task.id}/package/export?kind=${kind}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        throw new Error('Không thể xuất tệp Word');
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${kind.toLowerCase()}_${task.task_code || task.id}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      showToast('Đã xuất tệp Word (.docx) thành công', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Lỗi khi xuất tệp Word', 'error');
+    }
   };
 
   // Lưu Đề cương dự thảo (UC02)
@@ -1551,19 +1569,12 @@ export default function CollaborativeDraftPage() {
           activeCommentId={activeCommentId}
           draftComment={draftComment}
           canComment={canComment}
-          aiLoadingCommentId={aiLoadingCommentId}
-          aiSuggestions={aiSuggestions}
           onScrollToSection={scrollToSection}
           onDraftCommentChange={setDraftComment}
           onSaveDraftComment={handleSaveDraftComment}
           onCommentCardClick={handleCommentCardClick}
           onResolveComment={handleResolveComment}
           onReplyComment={handleReplyComment}
-          onOpenFeedbackMatrix={() => {
-            setActiveRightTab(null);
-            setIsFeedbackModalOpen(true);
-          }}
-          onGetAiSuggestion={handleGetAiSuggestion}
           onPreviewAttachment={setPreviewAttachment}
           onReferenceAdded={reload}
         />

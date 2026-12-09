@@ -21,7 +21,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({ item, diffOps, onClose }) 
         {/* Header Modal: Title căn giữa chuẩn mực */}
         <div className="relative py-3.5 px-6 border-b border-slate-200 bg-white flex items-center justify-center shrink-0">
           <h3 className="font-bold text-base text-slate-900 tracking-tight text-center">
-            So sánh phiên bản
+            So sánh thay đổi câu chữ
           </h3>
           <button
             type="button"
