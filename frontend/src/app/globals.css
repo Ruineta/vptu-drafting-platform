@@ -41,7 +41,7 @@ body {
 /* Custom styling for Tiptap Editor & Document Content */
 .tiptap {
   outline: none;
-  min-height: 120px;
+  min-height: 72px;
   word-break: break-word;
   overflow-wrap: break-word;
   white-space: pre-wrap;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { TaskDetailDTO, SectionDTO, CommentDTO, VersionConflictData } from '@/lib/types';
 import { SelectionBubbleState } from './types';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
@@ -165,7 +165,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
       id={`sec-${sec.id}`}
       data-section-id={sec.id}
       className={clsx(
-        'transition-all duration-150 rounded-xl relative group',
+        'transition-colors duration-150 rounded-xl relative group',
         isEditingThis
           ? 'border-2 border-blue-500 bg-white ring-4 ring-blue-50/90 p-4 -mx-4 shadow-sm my-3'
           : isRecentlyUpdated
@@ -277,7 +277,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
       {/* VÙNG SOẠN THẢO TIPTAP HOẶC NỘI DUNG TĨNH */}
       {isEditingThis ? (
         <div
-          className="bg-blue-50/20 rounded-lg p-2.5 border border-blue-100 focus-within:border-blue-400 focus-within:bg-white transition-all max-w-full overflow-hidden"
+          className="bg-blue-50/20 rounded-lg p-2.5 border border-blue-100 focus-within:border-blue-400 focus-within:bg-white transition-colors max-w-full overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           <TiptapSectionEditor
@@ -403,6 +403,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   const canvasRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const isPaginatingRef = useRef(false);
+  const lastPaginatedSizeRef = useRef({ width: -1, height: -1 });
 
   const recalculatePagination = useCallback(() => {
     const contentEl = contentRef.current;
@@ -437,15 +438,15 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         const nextPageContentStart = (pageIdx + 1) * A4_PAGE_STRIDE + A4_MARGIN_TOP;
 
         let targetTop: number | null = null;
-        if (top < pageContentStart - 0.5) {
+        if (top < pageContentStart - 2) {
           targetTop = pageContentStart;
-        } else if (top >= pageContentEnd - 0.5) {
+        } else if (top >= pageContentEnd - 2) {
           targetTop = nextPageContentStart;
-        } else if (!onlyIfTopInGap && bottom > pageContentEnd + 0.5 && height <= A4_CONTENT_HEIGHT) {
+        } else if (!onlyIfTopInGap && bottom > pageContentEnd + 2 && height <= A4_CONTENT_HEIGHT) {
           targetTop = nextPageContentStart;
         }
 
-        if (targetTop !== null && targetTop > top + 0.5) {
+        if (targetTop !== null && targetTop > top + 1) {
           const baseMarginTop = parseFloat(window.getComputedStyle(el).marginTop) || 0;
           const nextMargin = Math.ceil(baseMarginTop + (targetTop - top));
           el.style.marginTop = `${nextMargin}px`;
@@ -484,7 +485,13 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         }
       }
 
-      const contentBottom = contentEl.getBoundingClientRect().bottom - canvasTop;
+      const finalRect = contentEl.getBoundingClientRect();
+      lastPaginatedSizeRef.current = {
+        width: Math.round(finalRect.width),
+        height: Math.round(finalRect.height),
+      };
+
+      const contentBottom = finalRect.bottom - canvasTop;
       const nextPageCount = Math.max(1, Math.ceil(contentBottom / A4_PAGE_STRIDE));
       setPageCount((prev) => (prev === nextPageCount ? prev : nextPageCount));
 
@@ -492,27 +499,21 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       if (editingEl && editingElBeforeTop !== null && scrollContainerRef.current) {
         const editingElAfterTop = editingEl.getBoundingClientRect().top;
         const delta = editingElAfterTop - editingElBeforeTop;
-        if (Math.abs(delta) > 20) {
+        if (Math.abs(delta) > 40) {
           scrollContainerRef.current.scrollTop += delta;
         }
       }
     } finally {
-      requestAnimationFrame(() => {
-        isPaginatingRef.current = false;
-      });
+      isPaginatingRef.current = false;
     }
   }, [editingSectionId]);
 
-  useEffect(() => {
-    const rafId = requestAnimationFrame(() => {
-      recalculatePagination();
-    });
-    return () => cancelAnimationFrame(rafId);
+  useLayoutEffect(() => {
+    recalculatePagination();
   }, [
     sections,
     kind,
     editingSectionId,
-    editorContent,
     loadingSections,
     isEditingToTrinhStructure,
     recalculatePagination,
@@ -524,6 +525,15 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
     let rafId = 0;
     const observer = new ResizeObserver(() => {
       if (isPaginatingRef.current) return;
+      const rect = contentEl.getBoundingClientRect();
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
+      if (
+        Math.abs(height - lastPaginatedSizeRef.current.height) <= 2 &&
+        Math.abs(width - lastPaginatedSizeRef.current.width) <= 2
+      ) {
+        return;
+      }
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         recalculatePagination();
