@@ -274,7 +274,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
           onClick={(e) => e.stopPropagation()}
         >
           <TiptapSectionEditor
-            key={sec.id}
+            key={`${sec.id}-${ydoc ? 'yjs' : 'plain'}`}
             content={editorContent}
             onChange={onContentChange}
             editable={true}

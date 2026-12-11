@@ -118,33 +118,45 @@ export function TiptapSectionEditor({
     };
   }, [editor, onEditorReady]);
 
-  // Seed nội dung HTML gốc vào Y.Doc nếu Y.Doc chưa có dữ liệu CRDT (tránh mount rỗng khi click đề mục)
+  // Seed nội dung HTML gốc vào Y.Doc sau khi editor đã gắn extension collaboration
   useEffect(() => {
     if (!editor || !ydoc) {
       isReadyForUpdateRef.current = true;
       return;
     }
+    const hasCollab = editor.extensionManager.extensions.some(
+      (ext) => ext.name === "collaboration"
+    );
+    if (!hasCollab) return;
     if (seededYdocRef.current === ydoc) return;
 
     isReadyForUpdateRef.current = false;
     const isEditorBlank = editor.isEmpty || editor.getText().trim().length === 0;
     const initialHtml = initialContentRef.current;
     const hasInitialText = Boolean(
-      initialHtml && initialHtml.replace(/<[^>]+>/g, '').trim().length > 0
+      initialHtml && initialHtml.replace(/<[^>]+>/g, "").trim().length > 0
     );
 
+    let rafId = 0;
     seededYdocRef.current = ydoc;
     if (isEditorBlank && hasInitialText) {
       editor.commands.setContent(initialHtml, false);
-      isReadyForUpdateRef.current = true;
-      onChange(editor.getHTML());
-    } else if (!isEditorBlank) {
-      isReadyForUpdateRef.current = true;
-      onChange(editor.getHTML());
+      rafId = window.requestAnimationFrame(() => {
+        if (editor.isDestroyed) return;
+        const stillBlank = editor.isEmpty || editor.getText().trim().length === 0;
+        if (stillBlank) {
+          editor.commands.setContent(initialHtml, false);
+        }
+        isReadyForUpdateRef.current = true;
+      });
     } else {
       isReadyForUpdateRef.current = true;
     }
-  }, [editor, ydoc, shouldSeedYdoc, onChange]);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [editor, ydoc, shouldSeedYdoc]);
 
   // Đồng bộ con trỏ từ xa chuẩn Google Docs
   useEffect(() => {

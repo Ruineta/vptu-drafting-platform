@@ -646,6 +646,15 @@ export default function CollaborativeDraftPage() {
       delete next[sec.id];
       return next;
     });
+    const client = docYjsClientRef.current;
+    if (client) {
+      const ydoc = client.getOrCreateSectionDoc(sec.id, sec.version_no ?? 1);
+      setActiveYdoc(ydoc);
+      setShouldSeedYdoc(client.isReady() && !client.hasRemoteYjsState(sec.id));
+    } else {
+      setActiveYdoc(null);
+      setShouldSeedYdoc(false);
+    }
     setEditorContent(sec.content_html || '');
     setEditingSectionId(sec.id);
   };
@@ -657,6 +666,8 @@ export default function CollaborativeDraftPage() {
       await docYjsClientRef.current.flushSection(currSecId, false, syncStateRef.current.editorContent);
     }
     setEditingSectionId(null);
+    setActiveYdoc(null);
+    setShouldSeedYdoc(false);
     setActiveEditor(null);
   }, []);
 
