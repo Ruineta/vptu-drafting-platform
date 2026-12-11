@@ -233,7 +233,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
       {!isPreamble && (
         <h2
           className={clsx(
-            'text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm]',
+            'text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5]',
             !sec.can_edit && 'pr-9'
           )}
         >
