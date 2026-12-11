@@ -47,6 +47,11 @@ export interface DocumentYjsClientOptions {
   onPeerPresence?: (event: PeerPresenceEvent) => void;
 }
 
+const PING_INTERVAL_MS = 25_000;
+const PONG_TIMEOUT_MS = 10_000;
+const RECONNECT_BASE_MS = 1_000;
+const RECONNECT_MAX_MS = 30_000;
+
 /**
  * Kênh cộng tác real-time cấp tài liệu (Google Docs mode):
  * - Xin 1 Document Collaboration Token duy nhất lúc mở văn bản và gửi 1 lần khi handshake WebSocket.
@@ -59,6 +64,10 @@ export class DocumentYjsClient {
   private destroyed = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private seqCounter = 0;
+  private inFlightUpdates = new Map<number, { sectionId: string; update: Uint8Array; html?: string }>();
 
   private docs = new Map<string, Y.Doc>();
   private draftVers = new Map<string, number>();
@@ -150,6 +159,46 @@ export class DocumentYjsClient {
     }
   }
 
+  private clearPongTimeout(): void {
+    if (this.pongTimeoutTimer) {
+      clearTimeout(this.pongTimeoutTimer);
+      this.pongTimeoutTimer = null;
+    }
+  }
+
+  private requeueInFlightUpdates(): void {
+    if (this.inFlightUpdates.size === 0) return;
+    const grouped = new Map<string, Uint8Array[]>();
+    for (const entry of this.inFlightUpdates.values()) {
+      const list = grouped.get(entry.sectionId) || [];
+      list.push(entry.update);
+      grouped.set(entry.sectionId, list);
+    }
+    for (const [secId, lostUpdates] of grouped.entries()) {
+      const existing = this.pendingUpdates.get(secId) || [];
+      this.pendingUpdates.set(secId, [...lostUpdates, ...existing]);
+    }
+    this.inFlightUpdates.clear();
+  }
+
+  private scheduleReconnect(closeCode?: number): void {
+    if (this.destroyed) return;
+    if (closeCode === 4401 && this.reconnectAttempts >= 2) {
+      return;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const baseDelay = Math.min(RECONNECT_BASE_MS * Math.pow(2, this.reconnectAttempts), RECONNECT_MAX_MS);
+    const jitter = Math.floor(Math.random() * Math.min(1000, baseDelay * 0.3));
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, baseDelay + jitter);
+  }
+
   private async connect(): Promise<void> {
     if (typeof window === 'undefined' || this.destroyed) return;
     try {
@@ -165,6 +214,8 @@ export class DocumentYjsClient {
           socket.close();
           return;
         }
+        this.reconnectAttempts = 0;
+        this.clearPongTimeout();
         if (this.activePresenceSectionId) {
           socket.send(
             JSON.stringify({
@@ -179,12 +230,21 @@ export class DocumentYjsClient {
         this.pingTimer = setInterval(() => {
           if (socket.readyState === WebSocket.OPEN) {
             socket.send(JSON.stringify({ type: 'ping' }));
+            if (!this.pongTimeoutTimer) {
+              this.pongTimeoutTimer = setTimeout(() => {
+                this.pongTimeoutTimer = null;
+                if (socket.readyState === WebSocket.OPEN) {
+                  socket.close(4000, 'PONG_TIMEOUT');
+                }
+              }, PONG_TIMEOUT_MS);
+            }
           }
-        }, 25_000);
+        }, PING_INTERVAL_MS);
       };
 
       socket.onmessage = (event) => {
         if (this.destroyed) return;
+        this.clearPongTimeout();
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'init' && Array.isArray(msg.sections)) {
@@ -207,6 +267,12 @@ export class DocumentYjsClient {
             }
             this.initialized = true;
             this.onInitialized?.(meta);
+            // Tự động gửi bù mọi delta chưa kịp gửi hoặc vừa requeue khi đứt mạng
+            for (const [secId, queued] of this.pendingUpdates.entries()) {
+              if (queued.length > 0) {
+                void this.flushSection(secId, false);
+              }
+            }
           } else if (msg.type === 'section_update' && msg.section_id) {
             const secId = msg.section_id as string;
             const ydoc = this.getOrCreateSectionDoc(secId, msg.draft_ver ?? 1);
@@ -233,6 +299,9 @@ export class DocumentYjsClient {
               updatedAt: msg.updated_at,
             });
           } else if ((msg.type === 'sync_ack' || msg.type === 'checkpoint_saved') && msg.section_id) {
+            if (typeof msg.seq_id === 'number') {
+              this.inFlightUpdates.delete(msg.seq_id);
+            }
             const secId = msg.section_id as string;
             const ydoc = this.getOrCreateSectionDoc(secId, msg.draft_ver ?? 1);
             if (msg.server_diff_b64) {
@@ -260,23 +329,19 @@ export class DocumentYjsClient {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
+        this.clearPongTimeout();
         if (this.pingTimer) {
           clearInterval(this.pingTimer);
           this.pingTimer = null;
         }
         if (!this.destroyed) {
-          this.reconnectTimer = setTimeout(() => {
-            void this.connect();
-          }, 2500);
+          this.requeueInFlightUpdates();
+          this.scheduleReconnect(event.code);
         }
       };
     } catch {
-      if (!this.destroyed) {
-        this.reconnectTimer = setTimeout(() => {
-          void this.connect();
-        }, 4000);
-      }
+      this.scheduleReconnect();
     }
   }
 
@@ -313,22 +378,36 @@ export class DocumentYjsClient {
     const currentVer = this.getDraftVer(sectionId);
 
     if (!createRevision && this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(
-        JSON.stringify({
-          type: 'sync',
-          section_id: sectionId,
-          draft_ver: currentVer,
-          update_b64: updateB64,
-          state_vector_b64: stateVectorB64,
-          content_html: html,
-          create_revision: false,
-        })
-      );
-      return {
-        draftVer: currentVer,
-        contentHtml: html || '',
-        updatedAt: new Date().toISOString(),
-      };
+      const seqId = ++this.seqCounter;
+      if (mergedUpdate) {
+        this.inFlightUpdates.set(seqId, { sectionId, update: mergedUpdate, html });
+      }
+      try {
+        this.ws.send(
+          JSON.stringify({
+            type: 'sync',
+            seq_id: seqId,
+            section_id: sectionId,
+            draft_ver: currentVer,
+            update_b64: updateB64,
+            state_vector_b64: stateVectorB64,
+            content_html: html,
+            create_revision: false,
+          })
+        );
+        return {
+          draftVer: currentVer,
+          contentHtml: html || '',
+          updatedAt: new Date().toISOString(),
+        };
+      } catch {
+        // Nếu ws.send lỗi ngay lúc đứt kết nối, hoàn trả delta và chuyển sang fallback HTTP
+        this.inFlightUpdates.delete(seqId);
+        if (mergedUpdate) {
+          const rest = this.pendingUpdates.get(sectionId) || [];
+          this.pendingUpdates.set(sectionId, [mergedUpdate, ...rest]);
+        }
+      }
     }
 
     // Chốt mốc lịch sử (createRevision=true) hoặc fallback HTTP khi WS chưa sẵn sàng
@@ -359,8 +438,10 @@ export class DocumentYjsClient {
 
   public destroy(): void {
     this.destroyed = true;
+    this.clearPongTimeout();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
+    this.inFlightUpdates.clear();
     for (const timer of this.syncTimers.values()) {
       clearTimeout(timer);
     }

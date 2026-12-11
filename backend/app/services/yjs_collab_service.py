@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 import re
 import uuid
 from datetime import datetime
@@ -11,6 +12,7 @@ from pycrdt import Doc, Text, XmlFragment
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.config import settings
 from backend.app.core.errors import (
     ForbiddenActionError,
     NotFoundError,
@@ -23,27 +25,44 @@ from backend.app.services.permission_service import PermissionService
 
 
 class SectionRoomHub:
-    """Quản lý kết nối WebSocket theo từng section_id để phát tán cập nhật CRDT."""
+    """Quản lý kết nối WebSocket theo phòng kèm cầu nối Redis Pub/Sub đa nút (dự phòng In-Memory)."""
 
-    def __init__(self) -> None:
+    def __init__(self, hub_prefix: str = "sec") -> None:
+        self._hub_prefix = hub_prefix
+        self._node_id = uuid.uuid4().hex[:12]
         self._rooms: Dict[str, Set[WebSocket]] = {}
+        self._sub_tasks: Dict[str, asyncio.Task] = {}
         self._lock = asyncio.Lock()
+        self._redis = None
+        self._redis_init_attempted = False
 
-    async def join(self, section_id: str, ws: WebSocket) -> None:
-        async with self._lock:
-            self._rooms.setdefault(section_id, set()).add(ws)
+    def _channel(self, room_id: str) -> str:
+        return f"ws:{self._hub_prefix}:{room_id}"
 
-    async def leave(self, section_id: str, ws: WebSocket) -> None:
-        async with self._lock:
-            peers = self._rooms.get(section_id)
-            if peers:
-                peers.discard(ws)
-                if not peers:
-                    self._rooms.pop(section_id, None)
+    async def _get_redis(self):
+        if self._redis is not None:
+            return self._redis
+        if self._redis_init_attempted or not settings.REDIS_URL:
+            return None
+        self._redis_init_attempted = True
+        try:
+            import redis.asyncio as aioredis
 
-    async def broadcast(self, section_id: str, message: Dict[str, Any], exclude: Optional[WebSocket] = None) -> None:
+            client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+            await client.ping()
+            self._redis = client
+        except Exception:
+            self._redis = None
+        return self._redis
+
+    async def _deliver_local(
+        self,
+        room_id: str,
+        message: Dict[str, Any],
+        exclude: Optional[WebSocket] = None,
+    ) -> None:
         async with self._lock:
-            peers = list(self._rooms.get(section_id, set()))
+            peers = list(self._rooms.get(room_id, set()))
         stale: list[WebSocket] = []
         for peer in peers:
             if peer is exclude:
@@ -53,11 +72,86 @@ class SectionRoomHub:
             except Exception:
                 stale.append(peer)
         for peer in stale:
-            await self.leave(section_id, peer)
+            await self.leave(room_id, peer)
+
+    async def _listen_redis_channel(self, room_id: str, redis_client: Any) -> None:
+        pubsub = redis_client.pubsub()
+        channel = self._channel(room_id)
+        try:
+            await pubsub.subscribe(channel)
+            while True:
+                raw_msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                if raw_msg and raw_msg.get("type") == "message":
+                    try:
+                        envelope = json.loads(raw_msg["data"])
+                        if envelope.get("origin") == self._node_id:
+                            continue
+                        payload = envelope.get("payload")
+                        if isinstance(payload, dict):
+                            await self._deliver_local(room_id, payload)
+                    except Exception:
+                        pass
+                await asyncio.sleep(0.01)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        finally:
+            try:
+                await pubsub.unsubscribe(channel)
+            except Exception:
+                pass
+            try:
+                await pubsub.close()
+            except Exception:
+                pass
+
+    async def join(self, section_id: str, ws: WebSocket) -> None:
+        need_sub = False
+        async with self._lock:
+            self._rooms.setdefault(section_id, set()).add(ws)
+            if section_id not in self._sub_tasks:
+                need_sub = True
+        if need_sub:
+            redis_client = await self._get_redis()
+            if redis_client is not None:
+                async with self._lock:
+                    if section_id in self._rooms and section_id not in self._sub_tasks:
+                        self._sub_tasks[section_id] = asyncio.create_task(
+                            self._listen_redis_channel(section_id, redis_client)
+                        )
+
+    async def leave(self, section_id: str, ws: WebSocket) -> None:
+        task_to_cancel: Optional[asyncio.Task] = None
+        async with self._lock:
+            peers = self._rooms.get(section_id)
+            if peers:
+                peers.discard(ws)
+                if not peers:
+                    self._rooms.pop(section_id, None)
+                    task_to_cancel = self._sub_tasks.pop(section_id, None)
+        if task_to_cancel is not None:
+            task_to_cancel.cancel()
+            try:
+                await task_to_cancel
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    async def broadcast(self, section_id: str, message: Dict[str, Any], exclude: Optional[WebSocket] = None) -> None:
+        await self._deliver_local(section_id, message, exclude=exclude)
+        redis_client = await self._get_redis()
+        if redis_client is not None:
+            try:
+                await redis_client.publish(
+                    self._channel(section_id),
+                    json.dumps({"origin": self._node_id, "payload": message}),
+                )
+            except Exception:
+                pass
 
 
-section_room_hub = SectionRoomHub()
-document_room_hub = SectionRoomHub()
+section_room_hub = SectionRoomHub(hub_prefix="sec")
+document_room_hub = SectionRoomHub(hub_prefix="doc")
 
 
 def _decode_b64(raw: Optional[str], field_name: str) -> Optional[bytes]:
@@ -189,8 +283,15 @@ class YjsCollabService:
     """
 
     @staticmethod
-    async def _load_context(db: AsyncSession, section_id: str) -> Tuple[DocumentSection, Document, Task]:
-        res_s = await db.execute(select(DocumentSection).where(DocumentSection.id == section_id))
+    async def _load_context(
+        db: AsyncSession,
+        section_id: str,
+        lock_for_update: bool = False,
+    ) -> Tuple[DocumentSection, Document, Task]:
+        stmt = select(DocumentSection).where(DocumentSection.id == section_id)
+        if lock_for_update:
+            stmt = stmt.with_for_update()
+        res_s = await db.execute(stmt)
         section = res_s.scalar_one_or_none()
         if not section:
             raise NotFoundError("Không tìm thấy đề mục")
@@ -309,11 +410,14 @@ class YjsCollabService:
         realtime_mode: bool = False,
         exclude_ws: Optional[WebSocket] = None,
     ) -> Dict[str, Any]:
-        section, doc, task = await YjsCollabService._load_context(db, section_id)
-        _, can_edit = await PermissionService.get_section_permission(db, section, doc, task, user)
-
         update_bytes = _decode_b64(update_b64, "update_b64")
         client_sv = _decode_b64(state_vector_b64, "state_vector_b64")
+        section, doc, task = await YjsCollabService._load_context(
+            db,
+            section_id,
+            lock_for_update=bool(update_bytes or create_revision),
+        )
+        _, can_edit = await PermissionService.get_section_permission(db, section, doc, task, user)
 
         if (update_bytes or create_revision) and not can_edit:
             raise ForbiddenActionError("Bạn không có quyền chỉnh sửa đề mục này")

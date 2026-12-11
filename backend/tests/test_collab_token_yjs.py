@@ -581,3 +581,159 @@ def test_document_ws_realtime_crdt_and_cross_section_broadcast():
         )
         assert revs.status_code == 200
         assert len(revs.json()) >= 1
+
+
+def test_ws_seq_id_ack_and_idle_heartbeat_timeout():
+    """
+    Kiểm chứng 2 cơ chế độ tin cậy WebSocket Internet:
+    1. Echo seq_id trong sync_ack và checkpoint_saved để client xác nhận in-flight ACK.
+    2. Server Idle Reaper tự động đóng kết nối với mã 4408 khi quá thời hạn không nhận ping/frame.
+    """
+    import time
+    from starlette.websockets import WebSocketDisconnect as StarletteWsDisconnect
+
+    async def _setup():
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            ha, _nam, _task_id, sec1_id, _sec2_id = await _create_drafting_task_with_two_sections(client)
+            h_ha = {"Authorization": f"Bearer {ha['access_token']}"}
+            sec1_detail = (await client.get(f"/api/v1/sections/{sec1_id}", headers=h_ha)).json()
+            doc_id = sec1_detail["document_id"]
+            dt_ha = (await client.post(f"/api/v1/documents/{doc_id}/collab-token", headers=h_ha)).json()
+            return doc_id, sec1_id, dt_ha["collab_token"]
+
+    doc_id, sec1_id, tok_ha = anyio.run(_setup)
+
+    orig_timeout = settings.WS_IDLE_TIMEOUT_SECONDS
+    settings.WS_IDLE_TIMEOUT_SECONDS = 0.25
+    try:
+        with TestClient(app) as tc:
+            with tc.websocket_connect(f"/api/v1/ws/documents/{doc_id}?token={tok_ha}") as ws_ha:
+                init_msg = ws_ha.receive_json()
+                assert init_msg["type"] == "init"
+
+                doc_ha = Doc()
+                t_ha = doc_ha.get("content", type=Text)
+                t_ha += "Seq check"
+                ws_ha.send_json(
+                    {
+                        "type": "sync",
+                        "seq_id": 42,
+                        "section_id": sec1_id,
+                        "update_b64": _b64(doc_ha.get_update()),
+                        "state_vector_b64": _b64(doc_ha.get_state()),
+                        "content_html": "<p>Seq check</p>",
+                        "create_revision": False,
+                    }
+                )
+                ack = ws_ha.receive_json()
+                assert ack["type"] == "sync_ack"
+                assert ack["seq_id"] == 42
+
+                ws_ha.send_json(
+                    {
+                        "type": "sync",
+                        "seq_id": 43,
+                        "section_id": sec1_id,
+                        "content_html": "<p>Seq check</p>",
+                        "create_revision": True,
+                    }
+                )
+                cp = ws_ha.receive_json()
+                assert cp["type"] == "checkpoint_saved"
+                assert cp["seq_id"] == 43
+
+                # Giữ im lặng quá WS_IDLE_TIMEOUT_SECONDS (0.25s) -> server đóng mã 4408
+                time.sleep(0.35)
+                try:
+                    ws_ha.receive_json()
+                    assert False, "Kỳ vọng server đóng socket với mã 4408 khi idle timeout"
+                except StarletteWsDisconnect as exc:
+                    assert exc.code == 4408
+    finally:
+        settings.WS_IDLE_TIMEOUT_SECONDS = orig_timeout
+
+
+def test_room_hub_redis_pubsub_cross_node_bridge():
+    """
+    Kiểm chứng cầu nối Redis Pub/Sub đa nút của SectionRoomHub:
+    - Node A phát tán tới socket cục bộ của Node A và publish lên Redis channel.
+    - Node A tự bỏ qua echo cùng origin_node_id.
+    - Node B nhận qua subscriber và chuyển tiếp tới socket cục bộ của Node B.
+    - leave() dọn sạch subscriber task không rò rỉ.
+    """
+    import asyncio
+    from backend.app.services.yjs_collab_service import SectionRoomHub
+
+    class _FakePubSub:
+        def __init__(self, bus: dict[str, list[asyncio.Queue]]) -> None:
+            self._bus = bus
+            self._queues: dict[str, asyncio.Queue] = {}
+
+        async def subscribe(self, channel: str) -> None:
+            q: asyncio.Queue = asyncio.Queue()
+            self._queues[channel] = q
+            self._bus.setdefault(channel, []).append(q)
+
+        async def get_message(self, ignore_subscribe_messages: bool = True, timeout: float = 1.0):
+            for q in list(self._queues.values()):
+                if not q.empty():
+                    data = await q.get()
+                    return {"type": "message", "data": data}
+            await asyncio.sleep(min(timeout, 0.02))
+            return None
+
+        async def unsubscribe(self, channel: str) -> None:
+            q = self._queues.pop(channel, None)
+            if q and channel in self._bus and q in self._bus[channel]:
+                self._bus[channel].remove(q)
+
+        async def close(self) -> None:
+            self._queues.clear()
+
+    class _FakeRedis:
+        def __init__(self, bus: dict[str, list[asyncio.Queue]]) -> None:
+            self._bus = bus
+
+        def pubsub(self) -> _FakePubSub:
+            return _FakePubSub(self._bus)
+
+        async def publish(self, channel: str, data: str) -> None:
+            for q in self._bus.get(channel, []):
+                await q.put(data)
+
+    class _FakeWs:
+        def __init__(self) -> None:
+            self.messages: list[dict] = []
+
+        async def send_json(self, msg: dict) -> None:
+            self.messages.append(msg)
+
+    async def _run():
+        shared_bus: dict[str, list[asyncio.Queue]] = {}
+        hub_a = SectionRoomHub(hub_prefix="doc")
+        hub_b = SectionRoomHub(hub_prefix="doc")
+        hub_a._redis = _FakeRedis(shared_bus)
+        hub_b._redis = _FakeRedis(shared_bus)
+
+        ws_a = _FakeWs()
+        ws_b = _FakeWs()
+        await hub_a.join("doc-99", ws_a)  # type: ignore[arg-type]
+        await hub_b.join("doc-99", ws_b)  # type: ignore[arg-type]
+        await asyncio.sleep(0.05)
+
+        payload = {"type": "section_update", "section_id": "sec-1", "draft_ver": 7}
+        await hub_a.broadcast("doc-99", payload)
+        await asyncio.sleep(0.08)
+
+        # Node A nhận 1 lần qua _deliver_local (đã lọc echo Redis cùng node_id)
+        assert ws_a.messages == [payload]
+        # Node B nhận 1 lần qua Redis Pub/Sub bridge
+        assert ws_b.messages == [payload]
+
+        await hub_a.leave("doc-99", ws_a)  # type: ignore[arg-type]
+        await hub_b.leave("doc-99", ws_b)  # type: ignore[arg-type]
+        assert not hub_a._sub_tasks
+        assert not hub_b._sub_tasks
+
+    anyio.run(_run)

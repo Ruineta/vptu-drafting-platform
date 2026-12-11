@@ -27,5 +27,6 @@ class Settings:
         if origin.strip()
     ]
     REDIS_URL: str = os.getenv("REDIS_URL", "")
+    WS_IDLE_TIMEOUT_SECONDS: float = float(os.getenv("WS_IDLE_TIMEOUT_SECONDS", "75"))
 
 settings = Settings()

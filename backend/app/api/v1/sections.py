@@ -1,3 +1,4 @@
+import asyncio
 import re
 from typing import Any, Dict, List, Optional
 
@@ -17,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.config import settings
 from backend.app.core.database import AsyncSessionLocal, ensure_db_ready, get_db
 from backend.app.core.errors import ForbiddenActionError, NotFoundError, ValidationError
 from backend.app.core.security import (
@@ -412,13 +414,22 @@ async def websocket_section_crdt(
 
     try:
         while True:
-            msg = await websocket.receive_json()
+            try:
+                msg = await asyncio.wait_for(
+                    websocket.receive_json(),
+                    timeout=settings.WS_IDLE_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                await websocket.close(code=4408, reason="HEARTBEAT_TIMEOUT")
+                break
+
             msg_type = msg.get("type", "sync")
             if msg_type == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue
 
             if msg_type == "sync":
+                seq_id = msg.get("seq_id")
                 async with AsyncSessionLocal() as db:
                     try:
                         # Xác thực lại collab token & authz_ver trên mỗi khung đồng bộ để thu hồi quyền tức thời
@@ -442,11 +453,17 @@ async def websocket_section_crdt(
                             exclude_ws=websocket,
                         )
                         await db.commit()
-                        await websocket.send_json({"type": "sync_ack", **result})
+                        ack_payload: Dict[str, Any] = {"type": "sync_ack", **result}
+                        if seq_id is not None:
+                            ack_payload["seq_id"] = seq_id
+                        await websocket.send_json(ack_payload)
                     except Exception as exc:
                         await db.rollback()
                         err_detail = getattr(exc, "detail", {"code": "SYNC_ERROR", "message": str(exc)})
-                        await websocket.send_json({"type": "error", "error": err_detail})
+                        err_payload: Dict[str, Any] = {"type": "error", "error": err_detail}
+                        if seq_id is not None:
+                            err_payload["seq_id"] = seq_id
+                        await websocket.send_json(err_payload)
                         if getattr(exc, "status_code", None) == 401:
                             await websocket.close(code=4401, reason="AUTHZ_VERSION_STALE")
                             break
@@ -489,7 +506,15 @@ async def websocket_document_crdt(
 
     try:
         while True:
-            msg = await websocket.receive_json()
+            try:
+                msg = await asyncio.wait_for(
+                    websocket.receive_json(),
+                    timeout=settings.WS_IDLE_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                await websocket.close(code=4408, reason="HEARTBEAT_TIMEOUT")
+                break
+
             msg_type = msg.get("type", "sync")
             if msg_type == "ping":
                 await websocket.send_json({"type": "pong"})
@@ -512,11 +537,16 @@ async def websocket_document_crdt(
                 continue
 
             if msg_type == "sync":
+                seq_id = msg.get("seq_id")
                 target_section_id = msg.get("section_id")
                 if not target_section_id:
-                    await websocket.send_json(
-                        {"type": "error", "error": {"code": "VALIDATION_ERROR", "message": "Thiếu section_id"}}
-                    )
+                    err_payload: Dict[str, Any] = {
+                        "type": "error",
+                        "error": {"code": "VALIDATION_ERROR", "message": "Thiếu section_id"},
+                    }
+                    if seq_id is not None:
+                        err_payload["seq_id"] = seq_id
+                    await websocket.send_json(err_payload)
                     continue
 
                 async with AsyncSessionLocal() as db:
@@ -540,18 +570,24 @@ async def websocket_document_crdt(
                             exclude_ws=websocket,
                         )
                         await db.commit()
-                        await websocket.send_json(
-                            {
-                                "type": "checkpoint_saved" if msg.get("create_revision") else "sync_ack",
-                                **result,
-                            }
-                        )
+                        ack_payload: Dict[str, Any] = {
+                            "type": "checkpoint_saved" if msg.get("create_revision") else "sync_ack",
+                            **result,
+                        }
+                        if seq_id is not None:
+                            ack_payload["seq_id"] = seq_id
+                        await websocket.send_json(ack_payload)
                     except Exception as exc:
                         await db.rollback()
                         err_detail = getattr(exc, "detail", {"code": "SYNC_ERROR", "message": str(exc)})
-                        await websocket.send_json(
-                            {"type": "error", "section_id": target_section_id, "error": err_detail}
-                        )
+                        err_payload = {
+                            "type": "error",
+                            "section_id": target_section_id,
+                            "error": err_detail,
+                        }
+                        if seq_id is not None:
+                            err_payload["seq_id"] = seq_id
+                        await websocket.send_json(err_payload)
                         if getattr(exc, "status_code", None) == 401:
                             await websocket.close(code=4401, reason="AUTHZ_VERSION_STALE")
                             break
