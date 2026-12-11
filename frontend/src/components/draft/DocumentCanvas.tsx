@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, memo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { TaskDetailDTO, SectionDTO, CommentDTO, VersionConflictData } from '@/lib/types';
 import { SelectionBubbleState } from './types';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
@@ -67,6 +67,13 @@ interface DocumentCanvasProps {
 }
 
 const EMPTY_COMMENTS: CommentDTO[] = [];
+
+const A4_PAGE_HEIGHT = 1200;
+const A4_PAGE_GAP = 24;
+const A4_PAGE_STRIDE = A4_PAGE_HEIGHT + A4_PAGE_GAP;
+const A4_MARGIN_TOP = 64;
+const A4_MARGIN_BOTTOM = 68;
+const A4_CONTENT_HEIGHT = A4_PAGE_HEIGHT - A4_MARGIN_TOP - A4_MARGIN_BOTTOM;
 
 function renderSectionHtmlWithComments(
   sec: SectionDTO,
@@ -390,6 +397,144 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   const [isEditingToTrinhStructure, setIsEditingToTrinhStructure] = useState(false);
   const [ttDraftSections, setTtDraftSections] = useState<ToTrinhSectionDraft[]>([]);
   const [savingTtStructure, setSavingTtStructure] = useState(false);
+  const [pageCount, setPageCount] = useState(1);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const isPaginatingRef = useRef(false);
+
+  const recalculatePagination = useCallback(() => {
+    const contentEl = contentRef.current;
+    const canvasEl = canvasRef.current;
+    if (!contentEl || !canvasEl || isPaginatingRef.current) return;
+
+    isPaginatingRef.current = true;
+    try {
+      const editingEl = editingSectionId
+        ? contentEl.querySelector<HTMLElement>(`section[data-section-id="${editingSectionId}"]`)
+        : null;
+      const editingElBeforeTop = editingEl ? editingEl.getBoundingClientRect().top : null;
+
+      // Xóa toàn bộ spacer cũ trước khi đo lại vị trí chuẩn từ đầu trang
+      const oldSpacers = contentEl.querySelectorAll<HTMLElement>('[data-page-break-spacer="true"]');
+      oldSpacers.forEach((el) => {
+        el.style.marginTop = '';
+        delete el.dataset.pageBreakSpacer;
+      });
+
+      const canvasTop = canvasEl.getBoundingClientRect().top;
+
+      const pushElementIfNeeded = (el: HTMLElement, onlyIfTopInGap = false) => {
+        const rect = el.getBoundingClientRect();
+        const top = rect.top - canvasTop;
+        const height = rect.height;
+        const bottom = top + height;
+
+        const pageIdx = Math.max(0, Math.floor(top / A4_PAGE_STRIDE));
+        const pageContentStart = pageIdx * A4_PAGE_STRIDE + A4_MARGIN_TOP;
+        const pageContentEnd = pageIdx * A4_PAGE_STRIDE + (A4_PAGE_HEIGHT - A4_MARGIN_BOTTOM);
+        const nextPageContentStart = (pageIdx + 1) * A4_PAGE_STRIDE + A4_MARGIN_TOP;
+
+        let targetTop: number | null = null;
+        if (top < pageContentStart - 0.5) {
+          targetTop = pageContentStart;
+        } else if (top >= pageContentEnd - 0.5) {
+          targetTop = nextPageContentStart;
+        } else if (!onlyIfTopInGap && bottom > pageContentEnd + 0.5 && height <= A4_CONTENT_HEIGHT) {
+          targetTop = nextPageContentStart;
+        }
+
+        if (targetTop !== null && targetTop > top + 0.5) {
+          const baseMarginTop = parseFloat(window.getComputedStyle(el).marginTop) || 0;
+          const nextMargin = Math.ceil(baseMarginTop + (targetTop - top));
+          el.style.marginTop = `${nextMargin}px`;
+          el.dataset.pageBreakSpacer = 'true';
+
+          // Bù trừ nếu xảy ra CSS margin collapsing với phần tử phía trên
+          const afterTop = el.getBoundingClientRect().top - canvasTop;
+          if (afterTop < targetTop - 1) {
+            el.style.marginTop = `${Math.ceil(nextMargin + (targetTop - afterTop))}px`;
+          }
+        }
+      };
+
+      const blocks = Array.from(
+        contentEl.querySelectorAll<HTMLElement>('section[data-section-id], [data-doc-footer="true"]')
+      );
+
+      for (const block of blocks) {
+        const rect = block.getBoundingClientRect();
+        if (rect.height <= A4_CONTENT_HEIGHT) {
+          pushElementIfNeeded(block, false);
+        } else {
+          // Khối dài hơn 1 trang A4: chỉ đẩy nếu phần đầu rơi vào lề/khoảng hở,
+          // sau đó phân trang ở mức đoạn văn (tránh chỉnh DOM bên trong Tiptap đang gõ)
+          pushElementIfNeeded(block, true);
+          if (block.dataset.sectionId && block.dataset.sectionId !== editingSectionId) {
+            const children = Array.from(
+              block.querySelectorAll<HTMLElement>(
+                ':scope > h2, .document-section-body > p, .document-section-body > ul, .document-section-body > ol, .document-section-body > blockquote, .document-section-body > h3'
+              )
+            );
+            for (const child of children) {
+              pushElementIfNeeded(child, false);
+            }
+          }
+        }
+      }
+
+      const contentBottom = contentEl.getBoundingClientRect().bottom - canvasTop;
+      const nextPageCount = Math.max(1, Math.ceil(contentBottom / A4_PAGE_STRIDE));
+      setPageCount((prev) => (prev === nextPageCount ? prev : nextPageCount));
+
+      // Giữ ổn định vị trí cuộn nếu đề mục đang soạn thảo bị đẩy sang trang mới
+      if (editingEl && editingElBeforeTop !== null && scrollContainerRef.current) {
+        const editingElAfterTop = editingEl.getBoundingClientRect().top;
+        const delta = editingElAfterTop - editingElBeforeTop;
+        if (Math.abs(delta) > 20) {
+          scrollContainerRef.current.scrollTop += delta;
+        }
+      }
+    } finally {
+      requestAnimationFrame(() => {
+        isPaginatingRef.current = false;
+      });
+    }
+  }, [editingSectionId]);
+
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      recalculatePagination();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    sections,
+    kind,
+    editingSectionId,
+    editorContent,
+    loadingSections,
+    isEditingToTrinhStructure,
+    recalculatePagination,
+  ]);
+
+  useEffect(() => {
+    const contentEl = contentRef.current;
+    if (!contentEl || typeof ResizeObserver === 'undefined') return;
+    let rafId = 0;
+    const observer = new ResizeObserver(() => {
+      if (isPaginatingRef.current) return;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        recalculatePagination();
+      });
+    });
+    observer.observe(contentEl);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [recalculatePagination]);
 
   const commentsBySection = useMemo(() => {
     const map: Record<string, CommentDTO[]> = {};
@@ -439,7 +584,10 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto flex flex-col items-center py-6 px-4 sm:px-8 bg-[#e8edf3] relative">
+    <div
+      ref={scrollContainerRef}
+      className="flex-1 overflow-y-auto flex flex-col items-center py-6 px-4 sm:px-8 bg-[#e8edf3] relative"
+    >
       {/* Nút bong bóng nổi thêm góp ý khi bôi đen chữ */}
       {selectionBubble && (
         <div
@@ -459,13 +607,41 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         </div>
       )}
 
-      {/* TRANG GIẤY A4 CĂN GIỮA CHUẨN THỂ THỨC (850px) */}
+      {/* TRANG GIẤY A4 PHÂN TRANG CHUẨN WORD (850px x 1200px) */}
       <div
         id="doc-canvas"
+        ref={canvasRef}
         onMouseUp={onMouseUp}
         onClick={onDocumentClick}
-        className="w-full max-w-[850px] bg-white shadow-xl min-h-[1120px] px-6 py-8 md:px-12 md:py-12 lg:px-16 lg:py-16 text-slate-900 font-serif border border-slate-200/90 mx-auto transition-all select-text relative mb-12"
+        style={{
+          minHeight: `${pageCount * A4_PAGE_HEIGHT + (pageCount - 1) * A4_PAGE_GAP}px`,
+        }}
+        className="w-full max-w-[850px] shrink-0 text-slate-900 font-serif mx-auto select-text relative mb-12"
       >
+        {/* Lớp nền các tờ giấy A4 tách biệt giống Microsoft Word */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-0 pointer-events-none flex flex-col gap-[24px] print-hide"
+        >
+          {Array.from({ length: pageCount }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{ height: `${A4_PAGE_HEIGHT}px` }}
+              className="w-full shrink-0 bg-white shadow-lg border border-slate-300/80 relative"
+            >
+              <span className="absolute bottom-5 left-1/2 -translate-x-1/2 text-[11px] font-sans text-slate-400 select-none">
+                Trang {idx + 1} / {pageCount}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Lớp nội dung liên tục (giữ nguyên cây DOM cho Tiptap/Yjs) */}
+        <div
+          id="doc-canvas-content"
+          ref={contentRef}
+          className="relative z-10 px-6 md:px-12 lg:px-16 pt-[64px] pb-[68px]"
+        >
         {/* Quốc hiệu & Cơ quan ban hành chuẩn văn bản Đảng (Times New Roman 13pt) */}
         <div id="doc-header" className="grid grid-cols-2 gap-4 text-[13pt] font-serif mb-7 leading-snug">
           <div className="text-center space-y-0.5">
@@ -732,7 +908,10 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
 
             {/* Chân trang chuẩn thể thức văn bản Đảng (Nơi nhận & Chữ ký) */}
             {kind === 'TO_TRINH' && (
-              <div className="grid grid-cols-2 pt-10 mt-10 border-t border-slate-200/80 font-serif text-xs text-slate-800">
+              <div
+                data-doc-footer="true"
+                className="grid grid-cols-2 pt-10 mt-10 border-t border-slate-200/80 font-serif text-xs text-slate-800"
+              >
                 <div className="space-y-1">
                   <p className="font-bold italic underline text-[13px]">Nơi nhận:</p>
                   <p>- Như kính gửi (để báo cáo);</p>
@@ -757,6 +936,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

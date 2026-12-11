@@ -77,7 +77,7 @@ export const OutlineAuthoringStage: React.FC<OutlineAuthoringStageProps> = ({
     <div className="flex-1 overflow-y-auto flex flex-col items-center py-4 px-4 sm:px-8 bg-[#e8edf3] relative">
       <div
         id="doc-canvas"
-        className="w-full max-w-[850px] bg-white shadow-xl min-h-[1060px] px-12 py-12 sm:px-16 sm:py-14 text-slate-900 font-serif border border-slate-200/90 mx-auto mb-12"
+        className="w-full max-w-[850px] shrink-0 bg-white shadow-xl min-h-[1060px] px-12 py-12 sm:px-16 sm:py-14 text-slate-900 font-serif border border-slate-200/90 mx-auto mb-12"
       >
         {/* Quốc hiệu & Tiêu ngữ */}
         <div className="grid grid-cols-2 text-[13pt] font-serif mb-8 leading-tight">

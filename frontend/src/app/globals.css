@@ -176,11 +176,20 @@ body {
   #doc-canvas {
     max-width: 100% !important;
     width: 100% !important;
+    background: #ffffff !important;
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;
     margin: 0 !important;
     min-height: auto !important;
+  }
+
+  #doc-canvas-content {
+    padding: 0 !important;
+  }
+
+  [data-page-break-spacer="true"] {
+    margin-top: 0 !important;
   }
 
   /* Không in highlight nền comment hay đường viền soạn thảo */
