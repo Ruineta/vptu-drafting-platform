@@ -211,13 +211,32 @@ const SectionBoxItem = memo(function SectionBoxItem({
             : isRecentlyUpdated
               ? 'border-2 border-blue-300 ring-2 ring-blue-200/70 bg-blue-50/20 p-3 -mx-3'
               : 'border-2 border-transparent hover:border-slate-200/80 hover:bg-slate-50/40 p-3 -mx-3'
-          : 'py-2'
+          : 'border-2 border-rose-100/70 bg-slate-50/30 p-3 -mx-3'
       )}
     >
+      {/* Icon ổ khóa đỏ nhạt góc trên bên phải cho đề mục không có quyền sửa */}
+      {!sec.can_edit && (
+        <span
+          title={
+            kind === 'TO_TRINH'
+              ? `Mục thuộc Tờ trình — Do Chuyên viên chủ trì (${leadAuthorName}) phụ trách biên soạn`
+              : 'Bạn không có quyền soạn thảo mục này'
+          }
+          aria-label="Không có quyền soạn thảo mục này"
+          className="print-hide absolute top-2.5 right-2.5 inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-50/90 text-rose-400 border border-rose-200/70 select-none"
+        >
+          <Lock className="w-4 h-4" />
+        </span>
+      )}
 
       {/* Tiêu đề Đề mục (ẩn đối với phần Lời mở đầu / Căn cứ ban hành) */}
       {!isPreamble && (
-        <h2 className="text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm]">
+        <h2
+          className={clsx(
+            'text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm]',
+            !sec.can_edit && 'pr-9'
+          )}
+        >
           {sec.title}
         </h2>
       )}
@@ -283,18 +302,6 @@ const SectionBoxItem = memo(function SectionBoxItem({
             <GitMerge className="w-3.5 h-3.5" />
             Đối chiếu & Hợp nhất ngay
           </Button>
-        </div>
-      )}
-
-      {/* Dòng chú thích khi không có quyền soạn thảo */}
-      {!sec.can_edit && (
-        <div className="flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50/90 border border-amber-200/80 rounded-md px-2.5 py-1 mb-2.5 w-fit font-sans select-none print-hide">
-          <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-          <span>
-            {kind === 'TO_TRINH'
-              ? `Mục thuộc Tờ trình — Do Chuyên viên chủ trì (${leadAuthorName}) phụ trách biên soạn`
-              : 'Bạn không có quyền soạn thảo mục này'}
-          </span>
         </div>
       )}
 

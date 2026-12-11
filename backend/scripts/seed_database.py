@@ -512,6 +512,47 @@ async def backfill_seed_tasks_content(session):
             session.add(SectionPermission(section_id=pre_088.id, user_id="user-ha", permission="EDIT"))
             changed = True
 
+    # Khóa mẫu 1 đề mục (Mục III) trong Đề án CCHC (task-v1-drafting) đối với tài khoản chudinhha (user-ha)
+    doc_cchc = (
+        await session.execute(
+            select(Document).where(
+                Document.task_id == "task-v1-drafting",
+                Document.kind == "DU_THAO",
+                Document.version == "V1",
+            )
+        )
+    ).scalar_one_or_none()
+    if doc_cchc:
+        sec_iii = (
+            await session.execute(
+                select(DocumentSection).where(
+                    DocumentSection.document_id == doc_cchc.id,
+                    DocumentSection.code == "SEC_III",
+                )
+            )
+        ).scalar_one_or_none()
+        if sec_iii:
+            sp_ha = (
+                await session.execute(
+                    select(SectionPermission).where(
+                        SectionPermission.section_id == sec_iii.id,
+                        SectionPermission.user_id == "user-ha",
+                    )
+                )
+            ).scalar_one_or_none()
+            if sp_ha is None:
+                session.add(
+                    SectionPermission(
+                        section_id=sec_iii.id,
+                        user_id="user-ha",
+                        permission="VIEW",
+                    )
+                )
+                changed = True
+            elif sp_ha.permission != "VIEW":
+                sp_ha.permission = "VIEW"
+                changed = True
+
     if changed:
         await session.commit()
 
