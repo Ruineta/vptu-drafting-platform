@@ -22,8 +22,6 @@ import {
   Trash2,
   Save,
   RefreshCw,
-  PencilLine,
-  Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import clsx from 'clsx';
@@ -43,7 +41,6 @@ interface DocumentCanvasProps {
   sections: SectionDTO[];
   loadingSections: boolean;
   editingSectionId: string | null;
-  editorContent: string;
   activeCommentId: string | null;
   comments: CommentDTO[];
   selectionBubble: SelectionBubbleState | null;
@@ -60,15 +57,16 @@ interface DocumentCanvasProps {
   onOpenSectionSetup?: () => void;
   onMouseUp: () => void;
   onDocumentClick: (e: React.MouseEvent) => void;
-  onSectionClick: (sec: SectionDTO) => void;
-  onStopEdit?: () => void;
-  onContentChange: (html: string) => void;
+  onSectionFocus: (sec: SectionDTO, editor: Editor) => void;
+  onSectionContentChange: (secId: string, html: string) => void;
   onEditorReady: (editor: Editor | null) => void;
   onOpenAddComment: (bubble: SelectionBubbleState) => void;
-  activeYdoc?: Y.Doc | null;
-  shouldSeedYdoc?: boolean;
+  yjsReady: boolean;
+  getYdocForSection: (secId: string, versionNo: number) => Y.Doc | null;
+  shouldSeedSection: (secId: string) => boolean;
+  runWithoutBroadcast: (secId: string, fn: () => void) => void;
   livePeersBySection?: Record<string, RemotePeerCursor[]>;
-  onCursorChange?: (cursor: { anchor: number; head: number }) => void;
+  onCursorChange?: (secId: string, cursor: { anchor: number; head: number }) => void;
 }
 
 const EMPTY_COMMENTS: CommentDTO[] = [];
@@ -115,23 +113,23 @@ interface SectionBoxItemProps {
   sec: SectionDTO;
   kind: 'DU_THAO' | 'TO_TRINH';
   leadAuthorName: string;
-  isEditingThis: boolean;
-  editorContent: string;
+  isFocusedThis: boolean;
+  yjsReady: boolean;
   secComments: CommentDTO[];
   activeCommentId: string | null;
   unmergedConflict?: { conflictData: VersionConflictData; myContent: string };
   pendingUpdate?: SectionDTO;
   isRecentlyUpdated: boolean;
-  onSectionClick: (sec: SectionDTO) => void;
-  onStopEdit?: () => void;
-  onContentChange: (html: string) => void;
-  onEditorReady: (editor: Editor | null) => void;
+  onSectionFocus: (sec: SectionDTO, editor: Editor) => void;
+  onSectionContentChange: (secId: string, html: string) => void;
+  onSectionEditorMount: (secId: string, editor: Editor | null) => void;
   onResolveConflict?: (secId: string) => void;
   onApplyPendingUpdate?: (secId: string) => void;
-  ydoc?: Y.Doc | null;
-  shouldSeedYdoc?: boolean;
+  ydoc: Y.Doc | null;
+  shouldSeedYdoc: boolean;
+  runWithoutBroadcast: (secId: string, fn: () => void) => void;
   livePeers?: RemotePeerCursor[];
-  onCursorChange?: (cursor: { anchor: number; head: number }) => void;
+  onCursorChange?: (secId: string, cursor: { anchor: number; head: number }) => void;
 }
 
 const EMPTY_PEERS: RemotePeerCursor[] = [];
@@ -140,29 +138,65 @@ const SectionBoxItem = memo(function SectionBoxItem({
   sec,
   kind,
   leadAuthorName,
-  isEditingThis,
-  editorContent,
+  isFocusedThis,
+  yjsReady,
   secComments,
   activeCommentId,
   unmergedConflict,
   pendingUpdate,
   isRecentlyUpdated,
-  onSectionClick,
-  onStopEdit,
-  onContentChange,
-  onEditorReady,
+  onSectionFocus,
+  onSectionContentChange,
+  onSectionEditorMount,
   onResolveConflict,
   onApplyPendingUpdate,
   ydoc,
   shouldSeedYdoc,
+  runWithoutBroadcast,
   livePeers = EMPTY_PEERS,
   onCursorChange,
 }: SectionBoxItemProps) {
   const canEditThis = sec.can_edit;
   const isPreamble = isPreambleSection(sec);
+  const useLiveEditor = canEditThis && yjsReady;
   const staticHtml = useMemo(
-    () => (isEditingThis ? '' : renderSectionHtmlWithComments(sec, secComments, activeCommentId)),
-    [isEditingThis, sec, secComments, activeCommentId]
+    () => (useLiveEditor ? '' : renderSectionHtmlWithComments(sec, secComments, activeCommentId)),
+    [useLiveEditor, sec, secComments, activeCommentId]
+  );
+
+  const handleEditorReady = useCallback(
+    (ed: Editor | null) => {
+      onSectionEditorMount(sec.id, ed);
+    },
+    [onSectionEditorMount, sec.id]
+  );
+
+  const handleFocus = useCallback(
+    (ed: Editor) => {
+      onSectionFocus(sec, ed);
+    },
+    [onSectionFocus, sec]
+  );
+
+  const handleChange = useCallback(
+    (html: string) => {
+      onSectionContentChange(sec.id, html);
+    },
+    [onSectionContentChange, sec.id]
+  );
+
+  const handleSeedRun = useCallback(
+    (fn: () => void) => {
+      runWithoutBroadcast(sec.id, fn);
+    },
+    [runWithoutBroadcast, sec.id]
+  );
+
+  const handleCursor = useCallback(
+    (cursor: { anchor: number; head: number }) => {
+      onCursorChange?.(sec.id, cursor);
+    },
+    [onCursorChange, sec.id]
   );
 
   return (
@@ -171,30 +205,15 @@ const SectionBoxItem = memo(function SectionBoxItem({
       data-section-id={sec.id}
       className={clsx(
         'transition-colors duration-150 rounded-xl relative group',
-        isEditingThis
-          ? 'border-2 border-blue-500 bg-white ring-4 ring-blue-50/90 p-4 -mx-4 shadow-sm my-3'
-          : isRecentlyUpdated
-            ? 'ring-2 ring-blue-300/80 bg-blue-50/30 p-3 -mx-3 border border-blue-200'
-            : canEditThis
-              ? 'hover:bg-slate-50/70 p-3 -mx-3 border border-transparent hover:border-slate-200'
-              : 'py-2'
+        canEditThis
+          ? isFocusedThis
+            ? 'border-2 border-blue-500 bg-white ring-4 ring-blue-50/90 p-3 -mx-3 shadow-sm'
+            : isRecentlyUpdated
+              ? 'border-2 border-blue-300 ring-2 ring-blue-200/70 bg-blue-50/20 p-3 -mx-3'
+              : 'border-2 border-transparent hover:border-slate-200/80 hover:bg-slate-50/40 p-3 -mx-3'
+          : 'py-2'
       )}
     >
-      {/* Nút Xong thu gọn khung soạn thảo */}
-      {isEditingThis && onStopEdit && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onStopEdit();
-          }}
-          title="Thu gọn khung soạn thảo"
-          className="print-hide absolute -top-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-blue-300 bg-blue-600 text-white hover:bg-blue-700 text-[11px] font-sans font-semibold shadow-xs transition cursor-pointer z-30"
-        >
-          <Check className="w-3 h-3" />
-          <span>Xong</span>
-        </button>
-      )}
 
       {/* Tiêu đề Đề mục (ẩn đối với phần Lời mở đầu / Căn cứ ban hành) */}
       {!isPreamble && (
@@ -203,8 +222,8 @@ const SectionBoxItem = memo(function SectionBoxItem({
         </h2>
       )}
 
-      {/* Thông báo khi box đang mở soạn nhưng máy chủ vừa có phiên bản mới */}
-      {isEditingThis && pendingUpdate && (
+      {/* Thông báo khi đề mục đang mở nhưng máy chủ vừa có phiên bản mới */}
+      {isFocusedThis && pendingUpdate && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 font-sans print-hide animate-in fade-in duration-150"
@@ -279,22 +298,23 @@ const SectionBoxItem = memo(function SectionBoxItem({
         </div>
       )}
 
-      {/* VÙNG SOẠN THẢO TIPTAP HOẶC NỘI DUNG TĨNH */}
-      {isEditingThis ? (
-        <div
-          className="bg-blue-50/20 rounded-lg p-2.5 border border-blue-100 focus-within:border-blue-400 focus-within:bg-white transition-colors max-w-full overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
+      {/* VÙNG SOẠN THẢO TRỰC TIẾP GOOGLE DOCS HOẶC NỘI DUNG TĨNH (KHÔNG QUYỀN SỬA) */}
+      {useLiveEditor ? (
+        <div className="max-w-full">
           <TiptapSectionEditor
             key={`${sec.id}-${ydoc ? 'yjs' : 'plain'}`}
-            content={editorContent}
-            onChange={onContentChange}
+            content={sec.content_html || ''}
+            onChange={handleChange}
+            onFocus={handleFocus}
             editable={true}
-            onEditorReady={onEditorReady}
+            onEditorReady={handleEditorReady}
             ydoc={ydoc}
             shouldSeedYdoc={shouldSeedYdoc}
+            onSeedRun={handleSeedRun}
+            comments={secComments}
+            activeCommentId={activeCommentId}
             remotePeers={livePeers}
-            onCursorChange={onCursorChange}
+            onCursorChange={handleCursor}
           />
         </div>
       ) : (
@@ -320,22 +340,6 @@ const SectionBoxItem = memo(function SectionBoxItem({
                 </span>
               ))}
             </span>
-          )}
-          {canEditThis && (
-            <div className="flex justify-end mt-1 print-hide">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSectionClick(sec);
-                }}
-                title="Chỉnh sửa đề mục này"
-                aria-label="Chỉnh sửa đề mục"
-                className="p-1.5 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition cursor-pointer"
-              >
-                <PencilLine className="w-4 h-4" />
-              </button>
-            </div>
           )}
         </div>
       )}
@@ -372,7 +376,6 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   sections,
   loadingSections,
   editingSectionId,
-  editorContent,
   activeCommentId,
   comments,
   selectionBubble,
@@ -389,13 +392,14 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   onOpenSectionSetup,
   onMouseUp,
   onDocumentClick,
-  onSectionClick,
-  onStopEdit,
-  onContentChange,
+  onSectionFocus,
+  onSectionContentChange,
   onEditorReady,
   onOpenAddComment,
-  activeYdoc = null,
-  shouldSeedYdoc = false,
+  yjsReady,
+  getYdocForSection,
+  shouldSeedSection,
+  runWithoutBroadcast,
   livePeersBySection = {},
   onCursorChange,
 }) => {
@@ -407,20 +411,27 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const activeEditorRef = useRef<Editor | null>(null);
+  const sectionEditorsRef = useRef<Map<string, Editor>>(new Map());
   const isPaginatingRef = useRef(false);
   const lastPaginatedSizeRef = useRef({ width: -1, height: -1 });
   const recalculatePaginationRef = useRef<() => void>(() => {});
 
-  const handleCanvasEditorReady = useCallback(
-    (ed: Editor | null) => {
-      activeEditorRef.current = ed;
+  const handleSectionEditorMount = useCallback((secId: string, ed: Editor | null) => {
+    if (ed) {
+      sectionEditorsRef.current.set(secId, ed);
+      requestAnimationFrame(() => recalculatePaginationRef.current());
+    } else {
+      sectionEditorsRef.current.delete(secId);
+    }
+  }, []);
+
+  const handleSectionFocusWithEditor = useCallback(
+    (sec: SectionDTO, ed: Editor) => {
+      sectionEditorsRef.current.set(sec.id, ed);
       onEditorReady(ed);
-      if (ed) {
-        requestAnimationFrame(() => recalculatePaginationRef.current());
-      }
+      onSectionFocus(sec, ed);
     },
-    [onEditorReady]
+    [onEditorReady, onSectionFocus]
   );
 
   const recalculatePagination = useCallback(() => {
@@ -503,24 +514,10 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
           pushElementIfNeeded(headingEl, 48);
         }
 
-        if (secId && secId !== editingSectionId) {
-          const children = Array.from(
-            block.querySelectorAll<HTMLElement>(
-              '.document-section-body > p, .document-section-body > ul, .document-section-body > ol, .document-section-body > blockquote, .document-section-body > h3'
-            )
-          );
-          for (const child of children) {
-            pushElementIfNeeded(child);
-          }
-        } else if (
-          secId &&
-          secId === editingSectionId &&
-          activeEditorRef.current &&
-          !activeEditorRef.current.isDestroyed
-        ) {
-          const editor = activeEditorRef.current;
+        const mountedEditor = secId ? sectionEditorsRef.current.get(secId) : undefined;
+        if (mountedEditor && !mountedEditor.isDestroyed) {
           const existingSpacers = new Map<number, number>();
-          for (const s of getTiptapPageSpacers(editor)) {
+          for (const s of getTiptapPageSpacers(mountedEditor)) {
             existingSpacers.set(s.pos, s.marginTop);
           }
 
@@ -529,9 +526,9 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
           let newCumulativeShift = 0;
           let prevMarginBottom = 0;
 
-          editor.state.doc.forEach((node, offset) => {
+          mountedEditor.state.doc.forEach((node, offset) => {
             if (!node.isBlock) return;
-            const dom = editor.view.nodeDOM(offset);
+            const dom = mountedEditor.view.nodeDOM(offset);
             if (!(dom instanceof HTMLElement)) return;
 
             const style = window.getComputedStyle(dom);
@@ -570,7 +567,16 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
             prevMarginBottom = parseFloat(style.marginBottom) || 0;
           });
 
-          updateTiptapPageSpacers(editor, nextSpacers);
+          updateTiptapPageSpacers(mountedEditor, nextSpacers);
+        } else if (secId) {
+          const children = Array.from(
+            block.querySelectorAll<HTMLElement>(
+              '.document-section-body > p, .document-section-body > ul, .document-section-body > ol, .document-section-body > blockquote, .document-section-body > h3'
+            )
+          );
+          for (const child of children) {
+            pushElementIfNeeded(child);
+          }
         }
       }
 
@@ -605,6 +611,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
     sections,
     kind,
     editingSectionId,
+    yjsReady,
     loadingSections,
     isEditingToTrinhStructure,
     recalculatePagination,
@@ -1016,23 +1023,23 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   sec={sec}
                   kind={kind}
                   leadAuthorName={task.lead_author.full_name}
-                  isEditingThis={isEditingThis}
-                  editorContent={isEditingThis ? editorContent : ''}
+                  isFocusedThis={isEditingThis}
+                  yjsReady={yjsReady}
                   secComments={secComments}
                   activeCommentId={activeIdForSec}
                   unmergedConflict={unmergedConflicts?.[sec.id]}
                   pendingUpdate={pendingSectionUpdates?.[sec.id]}
                   isRecentlyUpdated={Boolean(recentlyUpdatedSectionIds?.[sec.id])}
-                  onSectionClick={onSectionClick}
-                  onStopEdit={onStopEdit}
-                  onContentChange={onContentChange}
-                  onEditorReady={handleCanvasEditorReady}
+                  onSectionFocus={handleSectionFocusWithEditor}
+                  onSectionContentChange={onSectionContentChange}
+                  onSectionEditorMount={handleSectionEditorMount}
                   onResolveConflict={onResolveConflict}
                   onApplyPendingUpdate={onApplyPendingUpdate}
-                  ydoc={isEditingThis ? activeYdoc : null}
-                  shouldSeedYdoc={isEditingThis ? shouldSeedYdoc : false}
+                  ydoc={sec.can_edit && yjsReady ? getYdocForSection(sec.id, sec.version_no ?? 1) : null}
+                  shouldSeedYdoc={sec.can_edit && yjsReady ? shouldSeedSection(sec.id) : false}
+                  runWithoutBroadcast={runWithoutBroadcast}
                   livePeers={livePeersBySection[sec.id] || EMPTY_PEERS}
-                  onCursorChange={isEditingThis ? onCursorChange : undefined}
+                  onCursorChange={onCursorChange}
                 />
               );
             })}

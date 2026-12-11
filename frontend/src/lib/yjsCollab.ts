@@ -74,6 +74,10 @@ export class DocumentYjsClient {
   private hasYjsStateMap = new Map<string, boolean>();
   private pendingUpdates = new Map<string, Uint8Array[]>();
   private syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private maxWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private liveQueues = new Map<string, Uint8Array[]>();
+  private liveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private suppressedSections = new Set<string>();
   private latestHtmlMap = new Map<string, string>();
   private updateListeners = new Map<string, (update: Uint8Array, origin: unknown) => void>();
   private activePresenceSectionId: string | null = null;
@@ -110,23 +114,90 @@ export class DocumentYjsClient {
     }
 
     const listener = (update: Uint8Array, origin: unknown) => {
-      if (this.destroyed || origin === 'remote') return;
+      if (this.destroyed || origin === 'remote' || this.suppressedSections.has(sectionId)) return;
+
+      // 1. Luồng phát tán trực tiếp siêu tốc (30ms throttle) — gõ liên tục vẫn truyền từng cụm phím ngay lập tức
+      const liveQ = this.liveQueues.get(sectionId) || [];
+      liveQ.push(update);
+      this.liveQueues.set(sectionId, liveQ);
+      if (!this.liveTimers.has(sectionId)) {
+        const liveTimer = setTimeout(() => {
+          this.liveTimers.delete(sectionId);
+          this.sendLiveDelta(sectionId);
+        }, 30);
+        this.liveTimers.set(sectionId, liveTimer);
+      }
+
+      // 2. Luồng Autosave bền vững xuống PostgreSQL (600ms debounce, tối đa 2.5s phải lưu 1 lần)
       const queue = this.pendingUpdates.get(sectionId) || [];
       queue.push(update);
       this.pendingUpdates.set(sectionId, queue);
 
       const prevTimer = this.syncTimers.get(sectionId);
       if (prevTimer) clearTimeout(prevTimer);
-      // Debounce ngắn ~150ms cho trải nghiệm đồng bộ real-time mượt mà như Google Docs
       const timer = setTimeout(() => {
+        this.clearMaxWaitTimer(sectionId);
         void this.flushSection(sectionId, false);
-      }, 150);
+      }, 600);
       this.syncTimers.set(sectionId, timer);
+
+      if (!this.maxWaitTimers.has(sectionId)) {
+        const maxTimer = setTimeout(() => {
+          this.maxWaitTimers.delete(sectionId);
+          const pendingTimer = this.syncTimers.get(sectionId);
+          if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            this.syncTimers.delete(sectionId);
+          }
+          void this.flushSection(sectionId, false);
+        }, 2500);
+        this.maxWaitTimers.set(sectionId, maxTimer);
+      }
     };
 
     ydoc.on('update', listener);
     this.updateListeners.set(sectionId, listener);
     return ydoc;
+  }
+
+  public runWithoutBroadcast(sectionId: string, fn: () => void): void {
+    this.suppressedSections.add(sectionId);
+    try {
+      fn();
+    } finally {
+      this.suppressedSections.delete(sectionId);
+    }
+  }
+
+  private clearMaxWaitTimer(sectionId: string): void {
+    const t = this.maxWaitTimers.get(sectionId);
+    if (t) {
+      clearTimeout(t);
+      this.maxWaitTimers.delete(sectionId);
+    }
+  }
+
+  private sendLiveDelta(sectionId: string): void {
+    if (this.destroyed) return;
+    const queued = this.liveQueues.get(sectionId) || [];
+    this.liveQueues.delete(sectionId);
+    if (queued.length === 0) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+
+    const merged = Y.mergeUpdates(queued);
+    const html = this.latestHtmlMap.get(sectionId);
+    try {
+      this.ws.send(
+        JSON.stringify({
+          type: 'live_delta',
+          section_id: sectionId,
+          update_b64: uint8ToBase64(merged),
+          content_html: html,
+        })
+      );
+    } catch {
+      // Bỏ qua nếu socket vừa đóng; luồng sync bền vững vẫn giữ dữ liệu trong pendingUpdates
+    }
   }
 
   public hasRemoteYjsState(sectionId: string): boolean {
@@ -357,6 +428,13 @@ export class DocumentYjsClient {
       clearTimeout(prevTimer);
       this.syncTimers.delete(sectionId);
     }
+    this.clearMaxWaitTimer(sectionId);
+    const liveTimer = this.liveTimers.get(sectionId);
+    if (liveTimer) {
+      clearTimeout(liveTimer);
+      this.liveTimers.delete(sectionId);
+    }
+    this.liveQueues.delete(sectionId);
 
     const ydoc = this.docs.get(sectionId);
     if (!ydoc) return null;
@@ -440,6 +518,18 @@ export class DocumentYjsClient {
     };
   }
 
+  public async flushAllPending(forceSendHtml = false): Promise<void> {
+    if (this.destroyed) return;
+    const dirtyIds = new Set<string>([
+      ...this.pendingUpdates.keys(),
+      ...this.syncTimers.keys(),
+      ...this.maxWaitTimers.keys(),
+    ]);
+    for (const secId of dirtyIds) {
+      await this.flushSection(secId, false, undefined, forceSendHtml);
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.clearPongTimeout();
@@ -450,6 +540,15 @@ export class DocumentYjsClient {
       clearTimeout(timer);
     }
     this.syncTimers.clear();
+    for (const timer of this.maxWaitTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.maxWaitTimers.clear();
+    for (const timer of this.liveTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.liveTimers.clear();
+    this.liveQueues.clear();
     for (const [secId, ydoc] of this.docs.entries()) {
       const listener = this.updateListeners.get(secId);
       if (listener) ydoc.off('update', listener);

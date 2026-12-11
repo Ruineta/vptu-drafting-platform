@@ -135,8 +135,7 @@ export default function CollaborativeDraftPage() {
   const notifiedServerVersionRef = useRef<Record<string, number>>({});
   const highlightTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const docYjsClientRef = useRef<DocumentYjsClient | null>(null);
-  const [activeYdoc, setActiveYdoc] = useState<Y.Doc | null>(null);
-  const [shouldSeedYdoc, setShouldSeedYdoc] = useState(false);
+  const [yjsReady, setYjsReady] = useState(false);
   const [peerPresenceMap, setPeerPresenceMap] = useState<
     Record<
       string,
@@ -518,23 +517,23 @@ export default function CollaborativeDraftPage() {
         docYjsClientRef.current.destroy();
         docYjsClientRef.current = null;
       }
-      setActiveYdoc(null);
-      setShouldSeedYdoc(false);
+      setYjsReady(false);
       setPeerPresenceMap({});
       return;
     }
 
     let cancelled = false;
+    setYjsReady(false);
+    const fallbackTimer = setTimeout(() => {
+      if (!cancelled) setYjsReady(true);
+    }, 1800);
+
     const client = new DocumentYjsClient({
       docId: activeDocId,
       onInitialized: (meta) => {
         if (cancelled) return;
-        const currEditId = syncStateRef.current.editingSectionId;
-        if (currEditId) {
-          const secMeta = meta[currEditId];
-          setActiveYdoc(client.getOrCreateSectionDoc(currEditId, secMeta?.draftVer ?? 1));
-          setShouldSeedYdoc(!secMeta?.hasYjsState);
-        }
+        clearTimeout(fallbackTimer);
+        setYjsReady(true);
         setSections((prev) =>
           prev.map((s) => (meta[s.id] ? { ...s, version_no: meta[s.id].draftVer } : s))
         );
@@ -545,7 +544,6 @@ export default function CollaborativeDraftPage() {
       },
       onRemoteSectionUpdate: (evt) => {
         if (cancelled) return;
-        // Cập nhật trực tiếp lên trang giấy cho cả người đang ở đề mục khác
         setSections((prev) =>
           prev.map((s) =>
             s.id === evt.sectionId
@@ -589,8 +587,22 @@ export default function CollaborativeDraftPage() {
     });
     docYjsClientRef.current = client;
 
+    const handleVisibilityOrUnload = () => {
+      if (document.visibilityState === 'hidden') {
+        void client.flushAllPending(true);
+      }
+    };
+    const handleBeforeUnloadFlush = () => {
+      void client.flushAllPending(true);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrUnload);
+    window.addEventListener('beforeunload', handleBeforeUnloadFlush);
+
     return () => {
       cancelled = true;
+      clearTimeout(fallbackTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnloadFlush);
       client.destroy();
       if (docYjsClientRef.current === client) {
         docYjsClientRef.current = null;
@@ -598,22 +610,11 @@ export default function CollaborativeDraftPage() {
     };
   }, [activeDocId]);
 
-  // Chuyển Y.Doc đang gắn vào Tiptap khi đổi đề mục đang biên tập + phát hiện diện cho đồng nghiệp
+  // Phát hiện diện cho đồng nghiệp khi chuyển con trỏ giữa các đề mục
   useEffect(() => {
     const client = docYjsClientRef.current;
-    if (!editingSectionId || !client) {
-      setActiveYdoc(null);
-      setShouldSeedYdoc(false);
-      client?.announcePresence(null);
-      return;
-    }
-
-    const targetSec = syncStateRef.current.sections.find((s) => s.id === editingSectionId);
-    const ydoc = client.getOrCreateSectionDoc(editingSectionId, targetSec?.version_no ?? 1);
-    setActiveYdoc(ydoc);
-    setShouldSeedYdoc(client.isReady() && !client.hasRemoteYjsState(editingSectionId));
-    client.setLatestSectionHtml(editingSectionId, targetSec?.content_html || '');
-    client.announcePresence(editingSectionId);
+    if (!client) return;
+    client.announcePresence(editingSectionId || null);
   }, [editingSectionId, activeDocId]);
 
   // Tự động thu gọn tooltip tên con trỏ sau 3s (giống Google Docs: hiện đầy đủ lúc gõ/di chuyển, sau đó thu gọn)
@@ -625,16 +626,58 @@ export default function CollaborativeDraftPage() {
     return () => clearInterval(timer);
   }, [peerPresenceMap]);
 
-  const handleCursorChange = useCallback(
-    (cursor: { anchor: number; head: number }) => {
-      if (!editingSectionId) return;
+  const handleCursorChangeForSection = useCallback(
+    (secId: string, cursor: { anchor: number; head: number }) => {
       if (cursorThrottleRef.current) clearTimeout(cursorThrottleRef.current);
       cursorThrottleRef.current = setTimeout(() => {
-        docYjsClientRef.current?.announcePresence(editingSectionId, cursor);
+        docYjsClientRef.current?.announcePresence(secId, cursor);
       }, 60);
     },
-    [editingSectionId]
+    []
   );
+
+  const getYdocForSection = useCallback((secId: string, versionNo: number) => {
+    const client = docYjsClientRef.current;
+    return client ? client.getOrCreateSectionDoc(secId, versionNo) : null;
+  }, []);
+
+  const shouldSeedSection = useCallback((secId: string) => {
+    const client = docYjsClientRef.current;
+    return client ? client.isReady() && !client.hasRemoteYjsState(secId) : false;
+  }, []);
+
+  const runWithoutBroadcast = useCallback((secId: string, fn: () => void) => {
+    const client = docYjsClientRef.current;
+    if (client) {
+      client.runWithoutBroadcast(secId, fn);
+    } else {
+      fn();
+    }
+  }, []);
+
+  const handleSectionFocus = useCallback(
+    (sec: SectionDTO, ed: Editor) => {
+      handleEditorReady(ed);
+      const liveHtml = !ed.isDestroyed ? ed.getHTML() : sec.content_html || '';
+      syncStateRef.current.editorContent = liveHtml;
+      setEditorContent(liveHtml);
+      setEditingSectionId(sec.id);
+      docYjsClientRef.current?.setLatestSectionHtml(sec.id, liveHtml);
+      docYjsClientRef.current?.announcePresence(sec.id);
+    },
+    [handleEditorReady]
+  );
+
+  const handleSectionContentChange = useCallback((secId: string, html: string) => {
+    if (syncStateRef.current.editingSectionId === secId) {
+      syncStateRef.current.editorContent = html;
+      setEditorContent(html);
+    }
+    docYjsClientRef.current?.setLatestSectionHtml(secId, html);
+    setSections((prev) =>
+      prev.map((s) => (s.id === secId ? { ...s, content_html: html } : s))
+    );
+  }, []);
 
   const commitEditingSection = useCallback(async (secId: string) => {
     const liveHtml =
@@ -713,15 +756,6 @@ export default function CollaborativeDraftPage() {
       delete next[sec.id];
       return next;
     });
-    const client = docYjsClientRef.current;
-    if (client) {
-      const ydoc = client.getOrCreateSectionDoc(sec.id, sec.version_no ?? 1);
-      setActiveYdoc(ydoc);
-      setShouldSeedYdoc(client.isReady() && !client.hasRemoteYjsState(sec.id));
-    } else {
-      setActiveYdoc(null);
-      setShouldSeedYdoc(false);
-    }
     setEditorContent(sec.content_html || '');
     setEditingSectionId(sec.id);
   };
@@ -731,8 +765,6 @@ export default function CollaborativeDraftPage() {
     if (!currSecId) return;
     await commitEditingSection(currSecId);
     setEditingSectionId(null);
-    setActiveYdoc(null);
-    setShouldSeedYdoc(false);
     handleEditorReady(null);
   }, [commitEditingSection, handleEditorReady]);
 
@@ -1320,9 +1352,8 @@ export default function CollaborativeDraftPage() {
     if (!clickedSection && editingSectionId) {
       void commitEditingSection(editingSectionId);
       setEditingSectionId(null);
-      setActiveYdoc(null);
-      setShouldSeedYdoc(false);
       handleEditorReady(null);
+      docYjsClientRef.current?.announcePresence(null);
     }
 
     const target = (e.target as HTMLElement).closest('.comment-anchor');
@@ -1616,7 +1647,6 @@ export default function CollaborativeDraftPage() {
             sections={sections}
             loadingSections={loadingSections}
             editingSectionId={editingSectionId}
-            editorContent={editorContent}
             activeCommentId={activeCommentId}
             comments={comments}
             selectionBubble={selectionBubble}
@@ -1636,14 +1666,15 @@ export default function CollaborativeDraftPage() {
             onOpenSectionSetup={() => setIsManagingSections(true)}
             onMouseUp={handleMouseUp}
             onDocumentClick={handleDocumentClick}
-            onSectionClick={handleSectionClick}
-            onStopEdit={handleStopEdit}
-            onContentChange={handleContentChange}
+            onSectionFocus={handleSectionFocus}
+            onSectionContentChange={handleSectionContentChange}
             onEditorReady={handleEditorReady}
-            activeYdoc={activeYdoc}
-            shouldSeedYdoc={shouldSeedYdoc}
+            yjsReady={yjsReady}
+            getYdocForSection={getYdocForSection}
+            shouldSeedSection={shouldSeedSection}
+            runWithoutBroadcast={runWithoutBroadcast}
             livePeersBySection={livePeersBySection}
-            onCursorChange={handleCursorChange}
+            onCursorChange={handleCursorChangeForSection}
             onOpenAddComment={(bubble) => {
               setDraftComment({
                 sectionId: bubble.sectionId,

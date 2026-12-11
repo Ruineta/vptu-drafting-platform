@@ -496,6 +496,7 @@ async def websocket_document_crdt(
 
     await websocket.accept()
     await document_room_hub.join(doc_id, websocket)
+    allowed_section_ids = {s["section_id"] for s in initial_sections if s.get("section_id")}
     await websocket.send_json(
         {
             "type": "init",
@@ -504,39 +505,14 @@ async def websocket_document_crdt(
         }
     )
 
-    try:
+    sync_queue: asyncio.Queue[Optional[Dict[str, Any]]] = asyncio.Queue()
+
+    async def _sync_worker() -> None:
         while True:
+            msg = await sync_queue.get()
             try:
-                msg = await asyncio.wait_for(
-                    websocket.receive_json(),
-                    timeout=settings.WS_IDLE_TIMEOUT_SECONDS,
-                )
-            except asyncio.TimeoutError:
-                await websocket.close(code=4408, reason="HEARTBEAT_TIMEOUT")
-                break
-
-            msg_type = msg.get("type", "sync")
-            if msg_type == "ping":
-                await websocket.send_json({"type": "pong"})
-                continue
-
-            if msg_type == "presence":
-                await document_room_hub.broadcast(
-                    section_id=doc_id,
-                    message={
-                        "type": "presence",
-                        "doc_id": doc_id,
-                        "section_id": msg.get("section_id"),
-                        "actor_id": actor.id,
-                        "actor_name": actor.full_name,
-                        "anchor": msg.get("anchor"),
-                        "head": msg.get("head"),
-                    },
-                    exclude=websocket,
-                )
-                continue
-
-            if msg_type == "sync":
+                if msg is None:
+                    return
                 seq_id = msg.get("seq_id")
                 target_section_id = msg.get("section_id")
                 if not target_section_id:
@@ -587,13 +563,82 @@ async def websocket_document_crdt(
                         }
                         if seq_id is not None:
                             err_payload["seq_id"] = seq_id
-                        await websocket.send_json(err_payload)
+                        try:
+                            await websocket.send_json(err_payload)
+                        except Exception:
+                            pass
                         if getattr(exc, "status_code", None) == 401:
-                            await websocket.close(code=4401, reason="AUTHZ_VERSION_STALE")
-                            break
+                            try:
+                                await websocket.close(code=4401, reason="AUTHZ_VERSION_STALE")
+                            except Exception:
+                                pass
+                            return
+            finally:
+                sync_queue.task_done()
+
+    worker_task = asyncio.create_task(_sync_worker())
+
+    try:
+        while True:
+            try:
+                msg = await asyncio.wait_for(
+                    websocket.receive_json(),
+                    timeout=settings.WS_IDLE_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                await websocket.close(code=4408, reason="HEARTBEAT_TIMEOUT")
+                break
+
+            msg_type = msg.get("type", "sync")
+            if msg_type == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+
+            if msg_type == "presence":
+                await document_room_hub.broadcast(
+                    section_id=doc_id,
+                    message={
+                        "type": "presence",
+                        "doc_id": doc_id,
+                        "section_id": msg.get("section_id"),
+                        "actor_id": actor.id,
+                        "actor_name": actor.full_name,
+                        "anchor": msg.get("anchor"),
+                        "head": msg.get("head"),
+                    },
+                    exclude=websocket,
+                )
+                continue
+
+            if msg_type == "live_delta":
+                target_section_id = msg.get("section_id")
+                if target_section_id and target_section_id in allowed_section_ids:
+                    await document_room_hub.broadcast(
+                        section_id=doc_id,
+                        message={
+                            "type": "section_update",
+                            "doc_id": doc_id,
+                            "section_id": target_section_id,
+                            "update_b64": msg.get("update_b64") or "",
+                            "content_html": msg.get("content_html") or "",
+                            "actor_id": actor.id,
+                            "actor_name": actor.full_name,
+                            "live_only": True,
+                        },
+                        exclude=websocket,
+                    )
+                continue
+
+            if msg_type == "sync":
+                await sync_queue.put(msg)
     except WebSocketDisconnect:
         pass
     finally:
+        await sync_queue.put(None)
+        try:
+            await asyncio.wait_for(worker_task, timeout=2.0)
+        except Exception:
+            worker_task.cancel()
         await document_room_hub.leave(doc_id, websocket)
         await document_room_hub.broadcast(
             section_id=doc_id,

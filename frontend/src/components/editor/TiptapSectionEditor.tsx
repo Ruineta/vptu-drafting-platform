@@ -21,20 +21,30 @@ import {
   updateRemoteCursors,
 } from "./RemoteCursorExtension";
 import { PageBreakExtension } from "./PageBreakExtension";
+import {
+  CommentHighlightExtension,
+  updateCommentHighlights,
+} from "./CommentHighlightExtension";
+import type { CommentDTO } from "@/lib/types";
 
 interface TiptapSectionEditorProps {
   content: string;
   onChange: (html: string) => void;
   editable?: boolean;
   onEditorReady?: (editor: Editor | null) => void;
-  onFocus?: () => void;
+  onFocus?: (editor: Editor) => void;
   showInternalToolbar?: boolean;
   placeholder?: string;
   ydoc?: Y.Doc | null;
   shouldSeedYdoc?: boolean;
+  onSeedRun?: (fn: () => void) => void;
+  comments?: CommentDTO[];
+  activeCommentId?: string | null;
   remotePeers?: RemotePeerCursor[];
   onCursorChange?: (cursor: { anchor: number; head: number }) => void;
 }
+
+const EMPTY_COMMENTS: CommentDTO[] = [];
 
 export function TiptapSectionEditor({
   content,
@@ -44,12 +54,17 @@ export function TiptapSectionEditor({
   onFocus,
   ydoc = null,
   shouldSeedYdoc = false,
+  onSeedRun,
+  comments = EMPTY_COMMENTS,
+  activeCommentId = null,
   remotePeers = [],
   onCursorChange,
 }: TiptapSectionEditorProps) {
   const seededYdocRef = useRef<Y.Doc | null>(null);
   const initialContentRef = useRef<string>(content);
   const isReadyForUpdateRef = useRef<boolean>(!ydoc);
+  const onSeedRunRef = useRef(onSeedRun);
+  onSeedRunRef.current = onSeedRun;
 
   useEffect(() => {
     initialContentRef.current = content;
@@ -73,7 +88,7 @@ export function TiptapSectionEditor({
     if (ydoc) {
       base.push(Collaboration.configure({ document: ydoc }));
     }
-    base.push(RemoteCursorExtension, PageBreakExtension);
+    base.push(RemoteCursorExtension, PageBreakExtension, CommentHighlightExtension);
     return base;
   }, [ydoc]);
 
@@ -93,7 +108,7 @@ export function TiptapSectionEditor({
         });
       },
       onFocus: ({ editor: ed }) => {
-        if (onFocus) onFocus();
+        if (onFocus) onFocus(ed);
         onCursorChange?.({
           anchor: ed.state.selection.anchor,
           head: ed.state.selection.head,
@@ -140,13 +155,20 @@ export function TiptapSectionEditor({
 
     let rafId = 0;
     seededYdocRef.current = ydoc;
+    const applySeed = () => {
+      if (onSeedRunRef.current) {
+        onSeedRunRef.current(() => editor.commands.setContent(initialHtml, false));
+      } else {
+        editor.commands.setContent(initialHtml, false);
+      }
+    };
     if (isEditorBlank && hasInitialText) {
-      editor.commands.setContent(initialHtml, false);
+      applySeed();
       rafId = window.requestAnimationFrame(() => {
         if (editor.isDestroyed) return;
         const stillBlank = editor.isEmpty || editor.getText().trim().length === 0;
         if (stillBlank) {
-          editor.commands.setContent(initialHtml, false);
+          applySeed();
         }
         isReadyForUpdateRef.current = true;
       });
@@ -163,6 +185,11 @@ export function TiptapSectionEditor({
   useEffect(() => {
     updateRemoteCursors(editor, remotePeers);
   }, [editor, remotePeers]);
+
+  // Đồng bộ highlight góp ý phản biện (Google Docs inline decorations)
+  useEffect(() => {
+    updateCommentHighlights(editor, comments, activeCommentId);
+  }, [editor, comments, activeCommentId]);
 
   // Đồng bộ nội dung khi content thay đổi từ ngoài (chế độ không dùng Y.Doc)
   useEffect(() => {
