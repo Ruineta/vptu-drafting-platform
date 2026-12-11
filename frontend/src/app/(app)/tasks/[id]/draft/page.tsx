@@ -94,7 +94,13 @@ export default function CollaborativeDraftPage() {
   const [editorContent, setEditorContent] = useState('');
   const [currentLockToken, setCurrentLockToken] = useState<string | null>(null);
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
+  const activeEditorRef = useRef<Editor | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const handleEditorReady = useCallback((ed: Editor | null) => {
+    activeEditorRef.current = ed;
+    setActiveEditor(ed);
+  }, []);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
 
   // Xung đột phiên bản khi lưu đồng thời & Đề nghị Merge khi mở lại văn bản
@@ -630,14 +636,75 @@ export default function CollaborativeDraftPage() {
     [editingSectionId]
   );
 
+  const commitEditingSection = useCallback(async (secId: string) => {
+    const liveHtml =
+      activeEditorRef.current && !activeEditorRef.current.isDestroyed
+        ? activeEditorRef.current.getHTML()
+        : syncStateRef.current.editorContent;
+
+    const currentSec = syncStateRef.current.sections.find((s) => s.id === secId);
+    if (!currentSec) return;
+
+    const hasChanged = liveHtml !== (currentSec.content_html || '');
+    if (!hasChanged && !syncStateRef.current.isDirty) return;
+
+    syncStateRef.current.editorContent = liveHtml;
+    setEditorContent(liveHtml);
+    setSections((prev) =>
+      prev.map((s) => (s.id === secId ? { ...s, content_html: liveHtml } : s))
+    );
+
+    try {
+      if (docYjsClientRef.current) {
+        docYjsClientRef.current.setLatestSectionHtml(secId, liveHtml);
+        const synced = await docYjsClientRef.current.flushSection(secId, false, liveHtml, true);
+        if (synced) {
+          setSections((prev) =>
+            prev.map((s) =>
+              s.id === secId
+                ? {
+                    ...s,
+                    content_html: synced.contentHtml || liveHtml,
+                    version_no: synced.draftVer,
+                    updated_at: synced.updatedAt,
+                  }
+                : s
+            )
+          );
+        }
+      } else {
+        const synced = await sectionsApi.syncYjs(secId, {
+          draft_ver: currentSec.version_no,
+          content_html: liveHtml,
+          create_revision: false,
+          force_resolve: true,
+        });
+        setSections((prev) =>
+          prev.map((s) =>
+            s.id === secId
+              ? {
+                  ...s,
+                  content_html: synced.content_html || liveHtml,
+                  version_no: synced.draft_ver,
+                  updated_at: synced.updated_at,
+                }
+              : s
+          )
+        );
+      }
+    } catch {
+      // Giữ nguyên nội dung vừa cập nhật trên UI để người dùng tiếp tục lưu hoặc chỉnh sửa
+    }
+  }, []);
+
   // Bắt đầu sửa đề mục (Google Docs mode: bỏ khóa mềm chặn người thứ 2, ai có quyền EDIT đều gõ chung real-time)
   const handleStartEdit = async (sec: SectionDTO) => {
     if (!sec.can_edit) return;
     if (editingSectionId === sec.id) return;
 
-    // Đẩy nốt delta CRDT còn chờ của đề mục trước khi chuyển sang đề mục mới (chỉ khi có sửa đổi)
-    if (editingSectionId && docYjsClientRef.current && syncStateRef.current.isDirty) {
-      await docYjsClientRef.current.flushSection(editingSectionId, false, syncStateRef.current.editorContent);
+    // Đồng bộ nội dung đề mục đang mở trước khi chuyển sang đề mục mới
+    if (editingSectionId) {
+      await commitEditingSection(editingSectionId);
     }
 
     setPendingSectionUpdates((prev) => {
@@ -662,14 +729,12 @@ export default function CollaborativeDraftPage() {
   const handleStopEdit = useCallback(async () => {
     const currSecId = syncStateRef.current.editingSectionId;
     if (!currSecId) return;
-    if (docYjsClientRef.current && syncStateRef.current.isDirty) {
-      await docYjsClientRef.current.flushSection(currSecId, false, syncStateRef.current.editorContent);
-    }
+    await commitEditingSection(currSecId);
     setEditingSectionId(null);
     setActiveYdoc(null);
     setShouldSeedYdoc(false);
-    setActiveEditor(null);
-  }, []);
+    handleEditorReady(null);
+  }, [commitEditingSection, handleEditorReady]);
 
   // Tải danh sách xung đột chưa merge từ LocalStorage khi mở lại văn bản
   const loadStoredConflicts = useCallback(() => {
@@ -1101,6 +1166,7 @@ export default function CollaborativeDraftPage() {
 
   // Xử lý khi nội dung gõ thay đổi (đẩy kèm HTML mới nhất vào DocumentYjsClient để người ở section khác thấy live)
   const handleContentChange = useCallback((html: string) => {
+    syncStateRef.current.editorContent = html;
     setEditorContent(html);
     const currSecId = syncStateRef.current.editingSectionId;
     if (currSecId && docYjsClientRef.current) {
@@ -1252,11 +1318,11 @@ export default function CollaborativeDraftPage() {
     // Nếu click ra ngoài bất kỳ box section nào
     const clickedSection = (e.target as HTMLElement).closest('[data-section-id]');
     if (!clickedSection && editingSectionId) {
-      if (docYjsClientRef.current && syncStateRef.current.isDirty) {
-        void docYjsClientRef.current.flushSection(editingSectionId, false, syncStateRef.current.editorContent);
-      }
+      void commitEditingSection(editingSectionId);
       setEditingSectionId(null);
-      setActiveEditor(null);
+      setActiveYdoc(null);
+      setShouldSeedYdoc(false);
+      handleEditorReady(null);
     }
 
     const target = (e.target as HTMLElement).closest('.comment-anchor');
@@ -1573,7 +1639,7 @@ export default function CollaborativeDraftPage() {
             onSectionClick={handleSectionClick}
             onStopEdit={handleStopEdit}
             onContentChange={handleContentChange}
-            onEditorReady={setActiveEditor}
+            onEditorReady={handleEditorReady}
             activeYdoc={activeYdoc}
             shouldSeedYdoc={shouldSeedYdoc}
             livePeersBySection={livePeersBySection}

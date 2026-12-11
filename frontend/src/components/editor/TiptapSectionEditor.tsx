@@ -20,6 +20,7 @@ import {
   RemotePeerCursor,
   updateRemoteCursors,
 } from "./RemoteCursorExtension";
+import { PageBreakExtension } from "./PageBreakExtension";
 
 interface TiptapSectionEditorProps {
   content: string;
@@ -72,7 +73,7 @@ export function TiptapSectionEditor({
     if (ydoc) {
       base.push(Collaboration.configure({ document: ydoc }));
     }
-    base.push(RemoteCursorExtension);
+    base.push(RemoteCursorExtension, PageBreakExtension);
     return base;
   }, [ydoc]);
 

@@ -348,7 +348,8 @@ export class DocumentYjsClient {
   public async flushSection(
     sectionId: string,
     createRevision = false,
-    overrideHtml?: string
+    overrideHtml?: string,
+    forceSendHtml = false
   ): Promise<{ draftVer: number; contentHtml: string; updatedAt: string } | null> {
     if (this.destroyed) return null;
     const prevTimer = this.syncTimers.get(sectionId);
@@ -366,12 +367,15 @@ export class DocumentYjsClient {
     const mergedUpdate =
       queued.length > 0
         ? Y.mergeUpdates(queued)
-        : createRevision
+        : createRevision || forceSendHtml
           ? Y.encodeStateAsUpdate(ydoc)
           : null;
 
-    if (!mergedUpdate && !createRevision) return null;
+    if (!mergedUpdate && !createRevision && !forceSendHtml) return null;
 
+    if (overrideHtml !== undefined) {
+      this.latestHtmlMap.set(sectionId, overrideHtml);
+    }
     const html = overrideHtml !== undefined ? overrideHtml : this.latestHtmlMap.get(sectionId);
     const updateB64 = mergedUpdate ? uint8ToBase64(mergedUpdate) : undefined;
     const stateVectorB64 = uint8ToBase64(Y.encodeStateVector(ydoc));

@@ -4,6 +4,11 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallba
 import { TaskDetailDTO, SectionDTO, CommentDTO, VersionConflictData } from '@/lib/types';
 import { SelectionBubbleState } from './types';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
+import {
+  getTiptapPageSpacers,
+  updateTiptapPageSpacers,
+  type PageBreakSpacer,
+} from '@/components/editor/PageBreakExtension';
 import type { RemotePeerCursor } from '@/components/editor/RemoteCursorExtension';
 import { getDocumentTypeLabel, getDocumentShortCode, isPreambleSection } from '@/lib/constants';
 import {
@@ -184,7 +189,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
             onStopEdit();
           }}
           title="Thu gọn khung soạn thảo"
-          className="print-hide absolute -top-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-blue-300 bg-blue-600 text-white hover:bg-blue-700 text-[11px] font-sans font-semibold shadow-xs transition cursor-pointer z-20"
+          className="print-hide absolute -top-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-blue-300 bg-blue-600 text-white hover:bg-blue-700 text-[11px] font-sans font-semibold shadow-xs transition cursor-pointer z-30"
         >
           <Check className="w-3 h-3" />
           <span>Xong</span>
@@ -402,8 +407,21 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const activeEditorRef = useRef<Editor | null>(null);
   const isPaginatingRef = useRef(false);
   const lastPaginatedSizeRef = useRef({ width: -1, height: -1 });
+  const recalculatePaginationRef = useRef<() => void>(() => {});
+
+  const handleCanvasEditorReady = useCallback(
+    (ed: Editor | null) => {
+      activeEditorRef.current = ed;
+      onEditorReady(ed);
+      if (ed) {
+        requestAnimationFrame(() => recalculatePaginationRef.current());
+      }
+    },
+    [onEditorReady]
+  );
 
   const recalculatePagination = useCallback(() => {
     const contentEl = contentRef.current;
@@ -426,7 +444,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
 
       const canvasTop = canvasEl.getBoundingClientRect().top;
 
-      const pushElementIfNeeded = (el: HTMLElement, onlyIfTopInGap = false) => {
+      const pushElementIfNeeded = (el: HTMLElement, minRemainingSpace?: number) => {
         const rect = el.getBoundingClientRect();
         const top = rect.top - canvasTop;
         const height = rect.height;
@@ -442,7 +460,11 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
           targetTop = pageContentStart;
         } else if (top >= pageContentEnd - 2) {
           targetTop = nextPageContentStart;
-        } else if (!onlyIfTopInGap && bottom > pageContentEnd + 2 && height <= A4_CONTENT_HEIGHT) {
+        } else if (minRemainingSpace !== undefined) {
+          if (top > pageContentEnd - minRemainingSpace) {
+            targetTop = nextPageContentStart;
+          }
+        } else if (bottom > pageContentEnd + 2 && height <= A4_CONTENT_HEIGHT) {
           targetTop = nextPageContentStart;
         }
 
@@ -465,23 +487,90 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       );
 
       for (const block of blocks) {
-        const rect = block.getBoundingClientRect();
-        if (rect.height <= A4_CONTENT_HEIGHT) {
-          pushElementIfNeeded(block, false);
-        } else {
-          // Khối dài hơn 1 trang A4: chỉ đẩy nếu phần đầu rơi vào lề/khoảng hở,
-          // sau đó phân trang ở mức đoạn văn (tránh chỉnh DOM bên trong Tiptap đang gõ)
-          pushElementIfNeeded(block, true);
-          if (block.dataset.sectionId && block.dataset.sectionId !== editingSectionId) {
-            const children = Array.from(
-              block.querySelectorAll<HTMLElement>(
-                ':scope > h2, .document-section-body > p, .document-section-body > ul, .document-section-body > ol, .document-section-body > blockquote, .document-section-body > h3'
-              )
-            );
-            for (const child of children) {
-              pushElementIfNeeded(child, false);
-            }
+        if (block.dataset.docFooter === 'true') {
+          pushElementIfNeeded(block);
+          continue;
+        }
+
+        // Luôn giữ phần đầu đề mục bám trang hiện tại và cho phép khung đề mục kéo dài sang trang sau;
+        // chỉ đẩy cả đề mục sang trang mới nếu phần còn lại ở cuối trang < 72px (không đủ cho tiêu đề + 1 dòng)
+        pushElementIfNeeded(block, 72);
+
+        const secId = block.dataset.sectionId;
+        const headingEl = block.querySelector<HTMLElement>(':scope > h2');
+        if (headingEl) {
+          // Không để tiêu đề đề mục đứng trơ trọi ở cuối trang
+          pushElementIfNeeded(headingEl, 48);
+        }
+
+        if (secId && secId !== editingSectionId) {
+          const children = Array.from(
+            block.querySelectorAll<HTMLElement>(
+              '.document-section-body > p, .document-section-body > ul, .document-section-body > ol, .document-section-body > blockquote, .document-section-body > h3'
+            )
+          );
+          for (const child of children) {
+            pushElementIfNeeded(child);
           }
+        } else if (
+          secId &&
+          secId === editingSectionId &&
+          activeEditorRef.current &&
+          !activeEditorRef.current.isDestroyed
+        ) {
+          const editor = activeEditorRef.current;
+          const existingSpacers = new Map<number, number>();
+          for (const s of getTiptapPageSpacers(editor)) {
+            existingSpacers.set(s.pos, s.marginTop);
+          }
+
+          const nextSpacers: PageBreakSpacer[] = [];
+          let oldCumulativeShift = 0;
+          let newCumulativeShift = 0;
+          let prevMarginBottom = 0;
+
+          editor.state.doc.forEach((node, offset) => {
+            if (!node.isBlock) return;
+            const dom = editor.view.nodeDOM(offset);
+            if (!(dom instanceof HTMLElement)) return;
+
+            const style = window.getComputedStyle(dom);
+            const currentApplied = existingSpacers.get(offset) || 0;
+            const ownOldExtra =
+              currentApplied > 0 ? Math.max(0, currentApplied - prevMarginBottom) : 0;
+            oldCumulativeShift += ownOldExtra;
+
+            const rect = dom.getBoundingClientRect();
+            const naturalTop = rect.top - canvasTop - oldCumulativeShift;
+            const predictedTop = naturalTop + newCumulativeShift;
+            const height = rect.height;
+            const predictedBottom = predictedTop + height;
+
+            const pageIdx = Math.max(0, Math.floor(predictedTop / A4_PAGE_STRIDE));
+            const pageContentStart = pageIdx * A4_PAGE_STRIDE + A4_MARGIN_TOP;
+            const pageContentEnd = pageIdx * A4_PAGE_STRIDE + (A4_PAGE_HEIGHT - A4_MARGIN_BOTTOM);
+            const nextPageContentStart = (pageIdx + 1) * A4_PAGE_STRIDE + A4_MARGIN_TOP;
+
+            let targetTop: number | null = null;
+            if (predictedTop < pageContentStart - 2) {
+              targetTop = pageContentStart;
+            } else if (predictedTop >= pageContentEnd - 2) {
+              targetTop = nextPageContentStart;
+            } else if (predictedBottom > pageContentEnd + 2 && height <= A4_CONTENT_HEIGHT) {
+              targetTop = nextPageContentStart;
+            }
+
+            if (targetTop !== null && targetTop > predictedTop + 1) {
+              const neededShift = Math.ceil(targetTop - predictedTop);
+              const desiredMarginTop = Math.ceil(prevMarginBottom + neededShift);
+              nextSpacers.push({ pos: offset, marginTop: desiredMarginTop });
+              newCumulativeShift += neededShift;
+            }
+
+            prevMarginBottom = parseFloat(style.marginBottom) || 0;
+          });
+
+          updateTiptapPageSpacers(editor, nextSpacers);
         }
       }
 
@@ -507,6 +596,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       isPaginatingRef.current = false;
     }
   }, [editingSectionId]);
+
+  recalculatePaginationRef.current = recalculatePagination;
 
   useLayoutEffect(() => {
     recalculatePagination();
@@ -638,12 +729,42 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
               key={idx}
               style={{ height: `${A4_PAGE_HEIGHT}px` }}
               className="w-full shrink-0 bg-white shadow-lg border border-slate-300/80 relative"
-            >
-              <span className="absolute bottom-5 left-1/2 -translate-x-1/2 text-[11px] font-sans text-slate-400 select-none">
-                Trang {idx + 1} / {pageCount}
-              </span>
-            </div>
+            />
           ))}
+        </div>
+
+        {/* Lớp che lề chân trang & khoảng tách giữa các trang A4 khi khung đề mục kéo dài qua trang */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-20 pointer-events-none print-hide"
+        >
+          {Array.from({ length: pageCount }).map((_, idx) => {
+            const pageTop = idx * A4_PAGE_STRIDE;
+            return (
+              <React.Fragment key={`mask-${idx}`}>
+                <div
+                  style={{
+                    top: `${pageTop + A4_PAGE_HEIGHT - 44}px`,
+                    height: '43px',
+                  }}
+                  className="absolute left-[1px] right-[1px] bg-white flex items-center justify-center"
+                >
+                  <span className="text-[11px] font-sans text-slate-400 select-none">
+                    Trang {idx + 1} / {pageCount}
+                  </span>
+                </div>
+                {idx < pageCount - 1 && (
+                  <div
+                    style={{
+                      top: `${pageTop + A4_PAGE_HEIGHT}px`,
+                      height: `${A4_PAGE_GAP}px`,
+                    }}
+                    className="absolute -left-6 -right-6 bg-[#e8edf3] border-t border-b border-slate-300/80"
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
 
         {/* Lớp nội dung liên tục (giữ nguyên cây DOM cho Tiptap/Yjs) */}
@@ -905,7 +1026,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   onSectionClick={onSectionClick}
                   onStopEdit={onStopEdit}
                   onContentChange={onContentChange}
-                  onEditorReady={onEditorReady}
+                  onEditorReady={handleCanvasEditorReady}
                   onResolveConflict={onResolveConflict}
                   onApplyPendingUpdate={onApplyPendingUpdate}
                   ydoc={isEditingThis ? activeYdoc : null}
