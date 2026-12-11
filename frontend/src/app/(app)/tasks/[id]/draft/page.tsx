@@ -109,7 +109,7 @@ export default function CollaborativeDraftPage() {
 
   // Word Ribbon Toolbar States (Home Tab)
   const [fontColor, setFontColor] = useState('#0f172a');
-  const [fontSize, setFontSize] = useState('14pt');
+  const [fontSize, setFontSize] = useState('13pt');
   const [fontFamily, setFontFamily] = useState('Times New Roman');
 
   // Comments & Feedback Matrix state
@@ -635,9 +635,9 @@ export default function CollaborativeDraftPage() {
     if (!sec.can_edit) return;
     if (editingSectionId === sec.id) return;
 
-    // Đẩy nốt delta CRDT còn chờ của đề mục trước khi chuyển sang đề mục mới
-    if (editingSectionId && docYjsClientRef.current) {
-      await docYjsClientRef.current.flushSection(editingSectionId, false, editorContent);
+    // Đẩy nốt delta CRDT còn chờ của đề mục trước khi chuyển sang đề mục mới (chỉ khi có sửa đổi)
+    if (editingSectionId && docYjsClientRef.current && syncStateRef.current.isDirty) {
+      await docYjsClientRef.current.flushSection(editingSectionId, false, syncStateRef.current.editorContent);
     }
 
     setPendingSectionUpdates((prev) => {
@@ -646,9 +646,19 @@ export default function CollaborativeDraftPage() {
       delete next[sec.id];
       return next;
     });
-    setEditingSectionId(sec.id);
     setEditorContent(sec.content_html || '');
+    setEditingSectionId(sec.id);
   };
+
+  const handleStopEdit = useCallback(async () => {
+    const currSecId = syncStateRef.current.editingSectionId;
+    if (!currSecId) return;
+    if (docYjsClientRef.current && syncStateRef.current.isDirty) {
+      await docYjsClientRef.current.flushSection(currSecId, false, syncStateRef.current.editorContent);
+    }
+    setEditingSectionId(null);
+    setActiveEditor(null);
+  }, []);
 
   // Tải danh sách xung đột chưa merge từ LocalStorage khi mở lại văn bản
   const loadStoredConflicts = useCallback(() => {
@@ -1231,8 +1241,8 @@ export default function CollaborativeDraftPage() {
     // Nếu click ra ngoài bất kỳ box section nào
     const clickedSection = (e.target as HTMLElement).closest('[data-section-id]');
     if (!clickedSection && editingSectionId) {
-      if (docYjsClientRef.current) {
-        void docYjsClientRef.current.flushSection(editingSectionId, false, editorContent);
+      if (docYjsClientRef.current && syncStateRef.current.isDirty) {
+        void docYjsClientRef.current.flushSection(editingSectionId, false, syncStateRef.current.editorContent);
       }
       setEditingSectionId(null);
       setActiveEditor(null);
@@ -1550,6 +1560,7 @@ export default function CollaborativeDraftPage() {
             onMouseUp={handleMouseUp}
             onDocumentClick={handleDocumentClick}
             onSectionClick={handleSectionClick}
+            onStopEdit={handleStopEdit}
             onContentChange={handleContentChange}
             onEditorReady={setActiveEditor}
             activeYdoc={activeYdoc}

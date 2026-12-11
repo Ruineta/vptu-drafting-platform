@@ -5,7 +5,7 @@ import { TaskDetailDTO, SectionDTO, CommentDTO, VersionConflictData } from '@/li
 import { SelectionBubbleState } from './types';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
 import type { RemotePeerCursor } from '@/components/editor/RemoteCursorExtension';
-import { getDocumentTypeLabel } from '@/lib/constants';
+import { getDocumentTypeLabel, getDocumentShortCode, isPreambleSection } from '@/lib/constants';
 import {
   MessageSquare,
   Lock,
@@ -17,6 +17,8 @@ import {
   Trash2,
   Save,
   RefreshCw,
+  Pencil,
+  Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import clsx from 'clsx';
@@ -54,6 +56,7 @@ interface DocumentCanvasProps {
   onMouseUp: () => void;
   onDocumentClick: (e: React.MouseEvent) => void;
   onSectionClick: (sec: SectionDTO) => void;
+  onStopEdit?: () => void;
   onContentChange: (html: string) => void;
   onEditorReady: (editor: Editor | null) => void;
   onOpenAddComment: (bubble: SelectionBubbleState) => void;
@@ -108,6 +111,7 @@ interface SectionBoxItemProps {
   pendingUpdate?: SectionDTO;
   isRecentlyUpdated: boolean;
   onSectionClick: (sec: SectionDTO) => void;
+  onStopEdit?: () => void;
   onContentChange: (html: string) => void;
   onEditorReady: (editor: Editor | null) => void;
   onResolveConflict?: (secId: string) => void;
@@ -132,6 +136,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
   pendingUpdate,
   isRecentlyUpdated,
   onSectionClick,
+  onStopEdit,
   onContentChange,
   onEditorReady,
   onResolveConflict,
@@ -142,6 +147,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
   onCursorChange,
 }: SectionBoxItemProps) {
   const canEditThis = sec.can_edit;
+  const isPreamble = isPreambleSection(sec);
   const staticHtml = useMemo(
     () => (isEditingThis ? '' : renderSectionHtmlWithComments(sec, secComments, activeCommentId)),
     [isEditingThis, sec, secComments, activeCommentId]
@@ -151,25 +157,53 @@ const SectionBoxItem = memo(function SectionBoxItem({
     <section
       id={`sec-${sec.id}`}
       data-section-id={sec.id}
-      onClick={() => {
-        if (canEditThis) onSectionClick(sec);
-      }}
       className={clsx(
-        'transition-all duration-150 rounded-xl relative',
-        canEditThis ? 'cursor-text' : 'cursor-default',
+        'transition-all duration-150 rounded-xl relative group',
         isEditingThis
           ? 'border-2 border-blue-500 bg-white ring-4 ring-blue-50/90 p-4 -mx-4 shadow-sm my-3'
           : isRecentlyUpdated
             ? 'ring-2 ring-blue-300/80 bg-blue-50/30 p-3 -mx-3 border border-blue-200'
             : canEditThis
-              ? 'hover:bg-slate-50/80 p-3 -mx-3 border border-transparent hover:border-slate-200'
+              ? 'hover:bg-slate-50/70 p-3 -mx-3 border border-transparent hover:border-slate-200'
               : 'py-2'
       )}
     >
-      {/* Tiêu đề Đề mục */}
-      <h2 className="text-[16px] font-bold text-slate-900 mb-2 font-serif leading-relaxed">
-        {sec.title}
-      </h2>
+      {/* Nút Chỉnh sửa / Xong cho đề mục (tránh click nhầm làm mất vùng bôi đen góp ý) */}
+      {canEditThis && !isEditingThis && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSectionClick(sec);
+          }}
+          title="Chỉnh sửa đề mục này"
+          className="print-hide absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white/95 text-slate-600 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 text-[11px] font-sans font-semibold shadow-2xs opacity-85 group-hover:opacity-100 transition cursor-pointer z-10"
+        >
+          <Pencil className="w-3 h-3" />
+          <span>Chỉnh sửa</span>
+        </button>
+      )}
+      {isEditingThis && onStopEdit && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onStopEdit();
+          }}
+          title="Thu gọn khung soạn thảo"
+          className="print-hide absolute -top-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-blue-300 bg-blue-600 text-white hover:bg-blue-700 text-[11px] font-sans font-semibold shadow-xs transition cursor-pointer z-20"
+        >
+          <Check className="w-3 h-3" />
+          <span>Xong</span>
+        </button>
+      )}
+
+      {/* Tiêu đề Đề mục (ẩn đối với phần Lời mở đầu / Căn cứ ban hành) */}
+      {!isPreamble && (
+        <h2 className="text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm] pr-24">
+          {sec.title}
+        </h2>
+      )}
 
       {/* Thông báo khi box đang mở soạn nhưng máy chủ vừa có phiên bản mới */}
       {isEditingThis && pendingUpdate && (
@@ -254,6 +288,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
           onClick={(e) => e.stopPropagation()}
         >
           <TiptapSectionEditor
+            key={sec.id}
             content={editorContent}
             onChange={onContentChange}
             editable={true}
@@ -267,7 +302,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
       ) : (
         <div className="relative">
           <div
-            className="document-section-body font-serif text-[15px] leading-[1.8] text-justify text-slate-900 min-h-[40px] break-words whitespace-pre-wrap"
+            className="document-section-body font-serif text-[13pt] leading-[1.5] text-justify text-slate-900 min-h-[40px] break-words whitespace-pre-wrap"
             dangerouslySetInnerHTML={{
               __html: staticHtml,
             }}
@@ -341,6 +376,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   onMouseUp,
   onDocumentClick,
   onSectionClick,
+  onStopEdit,
   onContentChange,
   onEditorReady,
   onOpenAddComment,
@@ -428,47 +464,52 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         onClick={onDocumentClick}
         className="w-full max-w-[850px] bg-white shadow-xl min-h-[1120px] px-6 py-8 md:px-12 md:py-12 lg:px-16 lg:py-16 text-slate-900 font-serif border border-slate-200/90 mx-auto transition-all select-text relative mb-12"
       >
-        {/* Quốc hiệu & Tiêu ngữ Đảng căn đối xứng */}
-        <div id="doc-header" className="grid grid-cols-2 gap-4 text-xs font-serif mb-8 leading-snug">
+        {/* Quốc hiệu & Cơ quan ban hành chuẩn văn bản Đảng (Times New Roman 13pt) */}
+        <div id="doc-header" className="grid grid-cols-2 gap-4 text-[13pt] font-serif mb-7 leading-snug">
           <div className="text-center space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-[12px] text-slate-800">
-              ĐẢNG BỘ THÀNH PHỐ HÀ NỘI
-            </p>
-            <p className="font-bold uppercase tracking-wider text-[12px] text-slate-900">
-              {kind === 'TO_TRINH' ? 'VĂN PHÒNG THÀNH ỦY' : 'THÀNH ỦY'}
-            </p>
-            <p className="text-[11px] font-bold text-slate-800 leading-none">*</p>
-            <p className="text-[12px] text-slate-700 font-mono mt-0.5">
-              {kind === 'DU_THAO'
-                ? `Số: ...-${task.document_type?.substring(0, 2) || 'KH'}/TU`
-                : 'Số: ...-TTr/VPTU'}
+            {kind === 'TO_TRINH' || task.document_type === 'TO_TRINH' ? (
+              <>
+                <p className="font-bold uppercase tracking-wide text-slate-900">
+                  THÀNH ỦY HÀ NỘI
+                </p>
+                <p className="font-bold uppercase tracking-wide text-slate-900">
+                  VĂN PHÒNG
+                </p>
+              </>
+            ) : (
+              <p className="font-bold uppercase tracking-wide text-slate-900">
+                THÀNH ỦY HÀ NỘI
+              </p>
+            )}
+            <p className="font-bold text-slate-900 leading-none">*</p>
+            <p className="text-slate-900 mt-1">
+              Số ...-{getDocumentShortCode(task.document_type, kind)}
             </p>
           </div>
 
           <div className="text-center space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-[12px] text-slate-900">
+            <p className="font-bold uppercase tracking-wide text-slate-900 inline-block border-b border-slate-900 pb-0.5">
               ĐẢNG CỘNG SẢN VIỆT NAM
             </p>
-            <div className="w-28 h-px bg-slate-400 mx-auto my-1"></div>
-            <p className="italic text-slate-600 mt-1 font-serif text-[12px]">
+            <p className="italic text-slate-900 mt-2 font-serif">
               Hà Nội, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
             </p>
           </div>
         </div>
 
-        {/* Tiêu đề văn bản & Kính gửi (đối với Tờ trình) */}
-        <div className="text-center mb-8 pb-2">
-          <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-wide text-slate-900 font-serif">
+        {/* Tên loại văn bản & Trích yếu (Chuẩn Đề án / Văn bản Đảng) */}
+        <div className="text-center mb-6 pb-1 font-serif">
+          <h1 className="text-[15pt] font-bold uppercase tracking-wide text-slate-900">
             {kind === 'DU_THAO'
               ? (getDocumentTypeLabel(task.document_type) || 'KẾ HOẠCH').toUpperCase()
               : 'TỜ TRÌNH'}
           </h1>
-          <p className="font-bold italic text-slate-800 mt-2 max-w-xl mx-auto leading-relaxed text-[15px]">
+          <p className="font-bold text-slate-900 mt-1.5 max-w-2xl mx-auto leading-snug text-[13pt]">
             {kind === 'TO_TRINH' ? `Về việc ban hành ${task.title}` : task.title}
           </p>
-          <div className="w-24 h-0.5 bg-slate-800 mx-auto mt-3"></div>
+          <p className="text-[13pt] font-bold tracking-widest text-slate-900 mt-1">-----</p>
           {kind === 'TO_TRINH' && (
-            <p className="font-serif text-[15px] text-slate-900 mt-5">
+            <p className="font-serif text-[13pt] text-slate-900 mt-4">
               <span className="font-bold italic">Kính gửi:</span>{' '}
               <span className="font-bold">Ban Thường vụ Thành ủy, Thường trực Thành ủy Hà Nội</span>
             </p>
@@ -674,6 +715,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   pendingUpdate={pendingSectionUpdates?.[sec.id]}
                   isRecentlyUpdated={Boolean(recentlyUpdatedSectionIds?.[sec.id])}
                   onSectionClick={onSectionClick}
+                  onStopEdit={onStopEdit}
                   onContentChange={onContentChange}
                   onEditorReady={onEditorReady}
                   onResolveConflict={onResolveConflict}

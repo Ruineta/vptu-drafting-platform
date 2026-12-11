@@ -47,6 +47,12 @@ export function TiptapSectionEditor({
   onCursorChange,
 }: TiptapSectionEditorProps) {
   const seededYdocRef = useRef<Y.Doc | null>(null);
+  const initialContentRef = useRef<string>(content);
+  const isReadyForUpdateRef = useRef<boolean>(!ydoc);
+
+  useEffect(() => {
+    initialContentRef.current = content;
+  }, [content]);
 
   const extensions = useMemo(() => {
     const base: AnyExtension[] = [
@@ -76,6 +82,7 @@ export function TiptapSectionEditor({
       content: ydoc ? undefined : content,
       editable,
       onUpdate: ({ editor: ed }) => {
+        if (!isReadyForUpdateRef.current) return;
         onChange(ed.getHTML());
       },
       onSelectionUpdate: ({ editor: ed }) => {
@@ -94,7 +101,7 @@ export function TiptapSectionEditor({
       editorProps: {
         attributes: {
           class:
-            "focus:outline-none min-h-[60px] font-serif text-[15px] leading-[1.8] text-justify text-slate-900 bg-transparent selection:bg-blue-100 break-words whitespace-pre-wrap max-w-full",
+            "focus:outline-none min-h-[60px] font-serif text-[13pt] leading-[1.5] text-justify text-slate-900 bg-transparent selection:bg-blue-100 break-words whitespace-pre-wrap max-w-full",
         },
       },
     },
@@ -113,16 +120,31 @@ export function TiptapSectionEditor({
 
   // Seed nội dung HTML gốc vào Y.Doc nếu Y.Doc chưa có dữ liệu CRDT (tránh mount rỗng khi click đề mục)
   useEffect(() => {
-    if (!editor || !ydoc) return;
-    if (seededYdocRef.current === ydoc) return;
-    const fragment = ydoc.getXmlFragment("default");
-    if (fragment.length === 0 && content && content.trim() && content !== "<p></p>") {
-      seededYdocRef.current = ydoc;
-      editor.commands.setContent(content, false);
-    } else if (fragment.length > 0 || !shouldSeedYdoc) {
-      seededYdocRef.current = ydoc;
+    if (!editor || !ydoc) {
+      isReadyForUpdateRef.current = true;
+      return;
     }
-  }, [editor, ydoc, shouldSeedYdoc, content]);
+    if (seededYdocRef.current === ydoc) return;
+
+    isReadyForUpdateRef.current = false;
+    const isEditorBlank = editor.isEmpty || editor.getText().trim().length === 0;
+    const initialHtml = initialContentRef.current;
+    const hasInitialText = Boolean(
+      initialHtml && initialHtml.replace(/<[^>]+>/g, '').trim().length > 0
+    );
+
+    seededYdocRef.current = ydoc;
+    if (isEditorBlank && hasInitialText) {
+      editor.commands.setContent(initialHtml, false);
+      isReadyForUpdateRef.current = true;
+      onChange(editor.getHTML());
+    } else if (!isEditorBlank) {
+      isReadyForUpdateRef.current = true;
+      onChange(editor.getHTML());
+    } else {
+      isReadyForUpdateRef.current = true;
+    }
+  }, [editor, ydoc, shouldSeedYdoc, onChange]);
 
   // Đồng bộ con trỏ từ xa chuẩn Google Docs
   useEffect(() => {
