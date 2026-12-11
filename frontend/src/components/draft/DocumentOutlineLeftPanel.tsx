@@ -127,15 +127,18 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
             {kind === 'TO_TRINH' ? 'Các phần Tờ trình' : 'Các đề mục'}
           </p>
-          {kind === 'DU_THAO' && canManageSections && workflowState === 'V1_DRAFTING' && onToggleManageSections && (
-            <button
-              type="button"
-              onClick={onToggleManageSections}
-              className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer"
-            >
-              {isManagingSections ? 'Quay lại soạn thảo' : 'Thiết lập đề mục'}
-            </button>
-          )}
+          {kind === 'DU_THAO' &&
+            canManageSections &&
+            (workflowState === 'V1_DRAFTING' || workflowState === 'FEEDBACK_COLLECTED') &&
+            onToggleManageSections && (
+              <button
+                type="button"
+                onClick={onToggleManageSections}
+                className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer"
+              >
+                {isManagingSections ? 'Quay lại soạn thảo' : 'Thiết lập đề mục'}
+              </button>
+            )}
         </div>
 
         {!sections || sections.length === 0 ? (

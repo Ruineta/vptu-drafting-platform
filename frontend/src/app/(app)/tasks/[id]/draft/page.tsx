@@ -167,7 +167,7 @@ export default function CollaborativeDraftPage() {
     } else {
       setVersion('V1');
     }
-    if (task.workflow_state !== 'V1_DRAFTING') {
+    if (!['V1_DRAFTING', 'FEEDBACK_COLLECTED'].includes(task.workflow_state)) {
       setIsManagingSections(false);
     }
   }, [task?.id, task?.workflow_state, task?.outline_content, task?.orientation_text]);
@@ -1340,6 +1340,9 @@ export default function CollaborativeDraftPage() {
       });
       await loadSections();
       await reload();
+      if (isManagingSections) {
+        setIsManagingSections(false);
+      }
       showToast('Đã lưu cấu trúc đề mục và phân công biên soạn', 'success');
       return true;
     } catch (err: any) {
@@ -1514,6 +1517,7 @@ export default function CollaborativeDraftPage() {
                 ? () => handleToolbarOrHeaderAction('START_DRAFTING')
                 : undefined
             }
+            onBackToDrafting={isManagingSections ? () => setIsManagingSections(false) : undefined}
             onOpenMembersDrawer={() => setActiveRightTab('members')}
             saving={savingOutlineOrSetup}
             canEditSetup={canEditSectionSetup}
@@ -1538,6 +1542,11 @@ export default function CollaborativeDraftPage() {
             isInitializingToTrinh={isInitializingToTrinh}
             onInitToTrinh={handleInitToTrinh}
             onSaveToTrinhSections={handleSaveToTrinhSections}
+            canManageSections={
+              canEditSectionSetup &&
+              ['V1_DRAFTING', 'FEEDBACK_COLLECTED'].includes(task.workflow_state)
+            }
+            onOpenSectionSetup={() => setIsManagingSections(true)}
             onMouseUp={handleMouseUp}
             onDocumentClick={handleDocumentClick}
             onSectionClick={handleSectionClick}

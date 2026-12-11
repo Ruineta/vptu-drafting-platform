@@ -49,6 +49,8 @@ interface DocumentCanvasProps {
   isInitializingToTrinh?: boolean;
   onInitToTrinh?: () => void;
   onSaveToTrinhSections?: (sections: ToTrinhSectionDraft[]) => Promise<void>;
+  canManageSections?: boolean;
+  onOpenSectionSetup?: () => void;
   onMouseUp: () => void;
   onDocumentClick: (e: React.MouseEvent) => void;
   onSectionClick: (sec: SectionDTO) => void;
@@ -334,6 +336,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   isInitializingToTrinh = false,
   onInitToTrinh,
   onSaveToTrinhSections,
+  canManageSections = false,
+  onOpenSectionSetup,
   onMouseUp,
   onDocumentClick,
   onSectionClick,
@@ -623,8 +627,27 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
               )}
             </div>
           ) : (
-            <div className="text-center py-20 text-xs text-slate-400 font-sans">
-              Chưa có nội dung đề mục nào trong văn bản.
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="my-8 bg-slate-50/90 border border-slate-200 rounded-2xl p-6 text-center font-sans space-y-3 print-hide"
+            >
+              <p className="text-sm text-slate-600 font-medium">
+                Chưa có nội dung đề mục nào trong văn bản.
+              </p>
+              {canManageSections && onOpenSectionSetup && (
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={onOpenSectionSetup}
+                    className="gap-1.5 bg-blue-700 hover:bg-blue-800 text-white"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Thiết lập đề mục</span>
+                  </Button>
+                </div>
+              )}
             </div>
           )
         ) : (

@@ -28,6 +28,7 @@ interface SectionSetupWorkspaceProps {
   onChangeSections: (next: OutlineSectionDTO[]) => void;
   onSaveSections: () => Promise<boolean>;
   onStartDrafting?: () => Promise<void>;
+  onBackToDrafting?: () => void;
   onOpenMembersDrawer: () => void;
   saving: boolean;
   canEditSetup: boolean;
@@ -72,6 +73,7 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
   onChangeSections,
   onSaveSections,
   onStartDrafting,
+  onBackToDrafting,
   onOpenMembersDrawer,
   saving,
   canEditSetup,
@@ -215,15 +217,26 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowApprovedOutline((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-semibold text-blue-800 hover:bg-blue-50 shrink-0 cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{showApprovedOutline ? 'Ẩn đề cương đã duyệt' : 'Xem đề cương đã duyệt'}</span>
-              {showApprovedOutline ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {onBackToDrafting && (
+                <button
+                  type="button"
+                  onClick={onBackToDrafting}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Quay lại soạn thảo
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowApprovedOutline((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-white text-xs font-semibold text-blue-800 hover:bg-blue-50 shrink-0 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{showApprovedOutline ? 'Ẩn đề cương đã duyệt' : 'Xem đề cương đã duyệt'}</span>
+                {showApprovedOutline ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
 
           {showApprovedOutline && (
@@ -454,6 +467,16 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
           {/* Thanh lưu & Bắt đầu soạn thảo */}
           {canEditSetup && (
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
+              {onBackToDrafting && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onBackToDrafting}
+                >
+                  Quay lại soạn thảo
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
