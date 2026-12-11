@@ -48,8 +48,10 @@ body {
 }
 
 .tiptap p, .document-prose-view p, .document-section-body p {
-  margin-bottom: 0.75rem;
-  line-height: 1.8;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  font-size: 13pt;
+  margin-bottom: 0.55rem;
+  line-height: 1.5;
   text-align: justify;
   text-indent: 1.25cm;
   word-break: break-word;
@@ -136,7 +138,8 @@ body {
   html, body {
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 14pt !important;
+    font-family: "Times New Roman", Times, Georgia, serif !important;
+    font-size: 13pt !important;
     width: 100% !important;
     height: auto !important;
     margin: 0 !important;

@@ -172,6 +172,136 @@ export const getDocumentShortCode = (type?: string | null, kind?: string): strin
   return DOCUMENT_TYPE_SHORT_CODES[upper] || 'VB/TU';
 };
 
+export const PREAMBLE_SECTION_CODE = 'SEC_PREAMBLE';
+
+export const isPreambleSection = (sec?: { code?: string | null } | null): boolean =>
+  Boolean(sec?.code && sec.code.toUpperCase() === PREAMBLE_SECTION_CODE);
+
+export interface DocumentTemplateSection {
+  code: string;
+  title: string;
+  description: string;
+}
+
+export interface DocumentTemplate {
+  outlineHtml: string;
+  defaultSections: DocumentTemplateSection[];
+}
+
+export const getDocumentTemplateByType = (docType?: string | null, title?: string): DocumentTemplate => {
+  const upper = (docType || 'KE_HOACH').trim().toUpperCase();
+  const docLabel = getDocumentTypeLabel(upper);
+  const cleanTitle = title?.trim() || '...';
+
+  const preambleItem: DocumentTemplateSection = {
+    code: PREAMBLE_SECTION_CODE,
+    title: 'Lời mở đầu / Căn cứ ban hành',
+    description: `Đoạn căn cứ thực tiễn, chủ trương, nghị quyết và văn bản chỉ đạo ban hành ${docLabel.toLowerCase()} "${cleanTitle}".`,
+  };
+
+  if (upper === 'DE_AN') {
+    return {
+      outlineHtml:
+        '<p><strong>Lời mở đầu / Căn cứ ban hành</strong></p>' +
+        '<p>Thực hiện nghị quyết, chương trình hành động của Đảng và căn cứ tình hình thực tiễn ban hành Đề án.</p>' +
+        '<p><strong>I. SỰ CẦN THIẾT BAN HÀNH ĐỀ ÁN</strong></p>' +
+        '<p>Đánh giá thực trạng, kết quả đạt được, hạn chế và nguyên nhân đòi hỏi phải xây dựng Đề án.</p>' +
+        '<p><strong>II. MỤC TIÊU, QUAN ĐIỂM VÀ CHỈ TIÊU CHỦ YẾU</strong></p>' +
+        '<p>Xác định mục tiêu tổng quát, các chỉ tiêu cụ thể theo từng giai đoạn và quan điểm chỉ đạo.</p>' +
+        '<p><strong>III. NHIỆM VỤ VÀ GIẢI PHÁP TRỌNG TÂM</strong></p>' +
+        '<p>Hệ thống nhóm nhiệm vụ, giải pháp đột phá, lộ trình và phân bổ nguồn lực thực hiện.</p>' +
+        '<p><strong>IV. TỔ CHỨC THỰC HIỆN</strong></p>' +
+        '<p>Phân công trách nhiệm của các cấp ủy, cơ quan chủ trì, đơn vị phối hợp và chế độ báo cáo.</p>',
+      defaultSections: [
+        preambleItem,
+        { code: 'SEC_I', title: 'I. SỰ CẦN THIẾT BAN HÀNH ĐỀ ÁN', description: 'Thực trạng, kết quả, hạn chế và sự cần thiết.' },
+        { code: 'SEC_II', title: 'II. MỤC TIÊU, QUAN ĐIỂM VÀ CHỈ TIÊU CHỦ YẾU', description: 'Mục tiêu tổng quát, chỉ tiêu cụ thể.' },
+        { code: 'SEC_III', title: 'III. NHIỆM VỤ VÀ GIẢI PHÁP TRỌNG TÂM', description: 'Nhóm nhiệm vụ, giải pháp và nguồn lực.' },
+        { code: 'SEC_IV', title: 'IV. TỔ CHỨC THỰC HIỆN', description: 'Trách nhiệm thực hiện và theo dõi, đôn đốc.' },
+      ],
+    };
+  }
+
+  if (upper === 'QUY_DINH' || upper === 'QUY_CHE' || upper === 'QUYET_DINH') {
+    return {
+      outlineHtml:
+        '<p><strong>Lời mở đầu / Căn cứ ban hành</strong></p>' +
+        '<p>Căn cứ Điều lệ Đảng, các quy định của Trung ương và Quy chế làm việc của Ban Chấp hành Đảng bộ Thành phố.</p>' +
+        '<p><strong>Chương I. QUY ĐỊNH CHUNG</strong></p>' +
+        '<p>Phạm vi điều chỉnh, đối tượng áp dụng và nguyên tắc thực hiện.</p>' +
+        '<p><strong>Chương II. NỘI DUNG CỤ THỂ VÀ THẨM QUYỀN TRÁCH NHIỆM</strong></p>' +
+        '<p>Quy định chi tiết tiêu chuẩn, trình tự, thủ tục và phân cấp thẩm quyền.</p>' +
+        '<p><strong>Chương III. ĐIỀU KHOẢN THI HÀNH</strong></p>' +
+        '<p>Hiệu lực thi hành, trách nhiệm hướng dẫn và kiểm tra thực hiện.</p>',
+      defaultSections: [
+        preambleItem,
+        { code: 'SEC_I', title: 'Chương I. QUY ĐỊNH CHUNG', description: 'Phạm vi điều chỉnh, đối tượng và nguyên tắc.' },
+        { code: 'SEC_II', title: 'Chương II. NỘI DUNG VÀ TRÁCH NHIỆM THỰC HIỆN', description: 'Các điều khoản quy định cụ thể.' },
+        { code: 'SEC_III', title: 'Chương III. ĐIỀU KHOẢN THI HÀNH', description: 'Hiệu lực và tổ chức thi hành.' },
+      ],
+    };
+  }
+
+  if (upper === 'NGHI_QUYET' || upper === 'CHI_THI' || upper === 'KET_LUAN' || upper === 'THONG_TRI') {
+    return {
+      outlineHtml:
+        '<p><strong>Lời mở đầu / Căn cứ ban hành</strong></p>' +
+        '<p>Nêu bối cảnh, căn cứ chính trị và kết quả đánh giá tình hình dẫn đến việc ban hành văn bản chỉ đạo.</p>' +
+        '<p><strong>I. QUAN ĐIỂM, MỤC TIÊU CHỈ ĐẠO</strong></p>' +
+        '<p>Xác định rõ tư tưởng chỉ đạo xuyên suốt và mục tiêu trọng tâm.</p>' +
+        '<p><strong>II. NHIỆM VỤ VÀ GIẢI PHÁP CHỦ YẾU</strong></p>' +
+        '<p>Các yêu cầu, nhiệm vụ trọng tâm giao cho các cấp ủy, cơ quan, đơn vị thực hiện.</p>' +
+        '<p><strong>III. TỔ CHỨC THỰC HIỆN</strong></p>' +
+        '<p>Phân công quán triệt, kiểm tra, giám sát và chế độ thông tin báo cáo.</p>',
+      defaultSections: [
+        preambleItem,
+        { code: 'SEC_I', title: 'I. QUAN ĐIỂM, MỤC TIÊU CHỈ ĐẠO', description: 'Quan điểm và mục tiêu trọng tâm.' },
+        { code: 'SEC_II', title: 'II. NHIỆM VỤ VÀ GIẢI PHÁP CHỦ YẾU', description: 'Các nhiệm vụ, giải pháp cụ thể.' },
+        { code: 'SEC_III', title: 'III. TỔ CHỨC THỰC HIỆN', description: 'Phân công thực hiện và kiểm tra.' },
+      ],
+    };
+  }
+
+  if (upper === 'BAO_CAO' || upper === 'THONG_BAO') {
+    return {
+      outlineHtml:
+        '<p><strong>Lời mở đầu / Bối cảnh báo cáo</strong></p>' +
+        '<p>Nêu khái quát cơ sở, kỳ báo cáo và phạm vi tổng hợp tình hình.</p>' +
+        '<p><strong>I. TÌNH HÌNH VÀ KẾT QUẢ THỰC HIỆN</strong></p>' +
+        '<p>Tổng hợp kết quả nổi bật, số liệu đánh giá và chuyển biến thực tiễn.</p>' +
+        '<p><strong>II. HẠN CHẾ, NGUYÊN NHÂN VÀ BÀI HỌC KINH NGHIỆM</strong></p>' +
+        '<p>Chỉ rõ tồn tại, điểm nghẽn và nguyên nhân chủ quan, khách quan.</p>' +
+        '<p><strong>III. NHIỆM VỤ, GIẢI PHÁP TRỌNG TÂM THỜI GIAN TỚI</strong></p>' +
+        '<p>Đề xuất phương hướng, nhiệm vụ trọng tâm và kiến nghị chỉ đạo.</p>',
+      defaultSections: [
+        preambleItem,
+        { code: 'SEC_I', title: 'I. TÌNH HÌNH VÀ KẾT QUẢ THỰC HIỆN', description: 'Kết quả đạt được.' },
+        { code: 'SEC_II', title: 'II. HẠN CHẾ, NGUYÊN NHÂN', description: 'Tồn tại và nguyên nhân.' },
+        { code: 'SEC_III', title: 'III. NHIỆM VỤ TRỌNG TÂM VÀ KIẾN NGHỊ', description: 'Phương hướng và đề xuất.' },
+      ],
+    };
+  }
+
+  // Mặc định: KE_HOACH và các loại còn lại
+  return {
+    outlineHtml:
+      '<p><strong>Lời mở đầu / Căn cứ ban hành</strong></p>' +
+      '<p>Thực hiện nghị quyết, chỉ thị, chương trình công tác của cấp trên và căn cứ tình hình thực tiễn.</p>' +
+      '<p><strong>I. MỤC ĐÍCH, YÊU CẦU</strong></p>' +
+      '<p>Xác định mục đích, yêu cầu trọng tâm và nguyên tắc triển khai thực hiện.</p>' +
+      '<p><strong>II. NỘI DUNG, NHIỆM VỤ VÀ LỘ TRÌNH THỰC HIỆN</strong></p>' +
+      '<p>Phân định rõ nhóm nhiệm vụ, thời gian hoàn thành và sản phẩm đầu ra.</p>' +
+      '<p><strong>III. TỔ CHỨC THỰC HIỆN</strong></p>' +
+      '<p>Phân công trách nhiệm của các cơ quan chủ trì, đơn vị phối hợp và chế độ báo cáo.</p>',
+    defaultSections: [
+      preambleItem,
+      { code: 'SEC_I', title: 'I. MỤC ĐÍCH, YÊU CẦU', description: 'Mục đích và yêu cầu triển khai.' },
+      { code: 'SEC_II', title: 'II. NỘI DUNG, NHIỆM VỤ VÀ GIẢI PHÁP CHỦ YẾU', description: 'Nhiệm vụ, lộ trình và giải pháp.' },
+      { code: 'SEC_III', title: 'III. TỔ CHỨC THỰC HIỆN', description: 'Phân công cơ quan chủ trì, phối hợp.' },
+    ],
+  };
+};
+
 export const DOCUMENT_KIND_LABELS: Record<string, string> = {
   DU_THAO: 'Dự thảo văn bản chính',
   TO_TRINH: 'Tờ trình kèm theo',

@@ -1,7 +1,12 @@
 import io
 import re
+from datetime import datetime
 from typing import Optional
 from docx import Document as DocxDocument
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt, RGBColor
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.models.entities import (
@@ -14,9 +19,62 @@ from backend.app.schemas.schemas import (
 from backend.app.services.permission_service import PermissionService
 from backend.app.core.errors import NotFoundError, ForbiddenActionError
 
+DOC_TYPE_LABELS = {
+    "KE_HOACH": "KẾ HOẠCH",
+    "NGHI_QUYET": "NGHỊ QUYẾT",
+    "CHI_THI": "CHỈ THỊ",
+    "QUY_DINH": "QUY ĐỊNH",
+    "QUY_CHE": "QUY CHẾ",
+    "DE_AN": "ĐỀ ÁN",
+    "TO_TRINH": "TỜ TRÌNH",
+    "BAO_CAO": "BÁO CÁO",
+    "THONG_BAO": "THÔNG BÁO",
+    "THONG_TRI": "THÔNG TRI",
+    "QUYET_DINH": "QUYẾT ĐỊNH",
+    "KET_LUAN": "KẾT LUẬN",
+}
+
+DOC_TYPE_SHORT_CODES = {
+    "KE_HOACH": "KH/TU",
+    "NGHI_QUYET": "NQ/TU",
+    "CHI_THI": "CT/TU",
+    "QUY_DINH": "QĐi/TU",
+    "QUY_CHE": "QC/TU",
+    "DE_AN": "ĐA/TU",
+    "TO_TRINH": "TTr/VPTU",
+    "BAO_CAO": "BC/TU",
+    "THONG_BAO": "TB/TU",
+    "THONG_TRI": "TT/TU",
+    "QUYET_DINH": "QĐ/TU",
+    "KET_LUAN": "KL/TU",
+}
+
+
 def strip_tags(html_str: str) -> str:
     clean = re.sub(r'<[^>]+>', ' ', html_str)
     return ' '.join(clean.split())
+
+
+def _split_html_paragraphs(html_str: str):
+    if not html_str:
+        return []
+    blocks = re.findall(r'<(?:p|li|h[1-6]|div)[^>]*>(.*?)</(?:p|li|h[1-6]|div)>', html_str, flags=re.IGNORECASE | re.DOTALL)
+    if blocks:
+        res = [strip_tags(b) for b in blocks if strip_tags(b)]
+        if res:
+            return res
+    text = strip_tags(html_str)
+    return [text] if text else []
+
+
+def _remove_table_borders(table) -> None:
+    tbl_pr = table._tbl.tblPr
+    borders = OxmlElement('w:tblBorders')
+    for border_name in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        border = OxmlElement(f'w:{border_name}')
+        border.set(qn('w:val'), 'none')
+        borders.append(border)
+    tbl_pr.append(borders)
 
 class PackagingService:
     @staticmethod
@@ -127,6 +185,15 @@ class PackagingService:
             raise ForbiddenActionError("Không có quyền truy cập hồ sơ")
 
         doc_docx = DocxDocument()
+        normal_style = doc_docx.styles['Normal']
+        normal_style.font.name = 'Times New Roman'
+        normal_style.font.size = Pt(13)
+        normal_style.font.color.rgb = RGBColor(0, 0, 0)
+        for sec_layout in doc_docx.sections:
+            sec_layout.top_margin = Cm(2.0)
+            sec_layout.bottom_margin = Cm(2.0)
+            sec_layout.left_margin = Cm(3.0)
+            sec_layout.right_margin = Cm(2.0)
 
         if kind in ("DU_THAO", "TO_TRINH"):
             version = "V2" if task.workflow_state in ("V2_REVISING", "V2_FINALIZED") else "V1"
@@ -134,17 +201,86 @@ class PackagingService:
             res_d = await db.execute(q_d)
             doc_model = res_d.scalar_one_or_none()
             if not doc_model:
+                q_fallback = select(Document).where(Document.task_id == task_id, Document.kind == kind).order_by(Document.created_at.desc())
+                doc_model = (await db.execute(q_fallback)).scalars().first()
+            if not doc_model:
                 raise NotFoundError(f"Chưa có tài liệu {kind} {version}")
 
-            doc_docx.add_heading("ĐẢNG CỘNG SẢN VIỆT NAM", level=1)
-            doc_docx.add_heading("THÀNH ỦY HÀ NỘI", level=2)
-            doc_docx.add_heading(doc_model.title, level=0)
+            # Bảng Quốc hiệu & Cơ quan ban hành 2 cột không viền
+            hdr_table = doc_docx.add_table(rows=1, cols=2)
+            _remove_table_borders(hdr_table)
+            left_cell, right_cell = hdr_table.rows[0].cells
+
+            p_left = left_cell.paragraphs[0]
+            p_left.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r_org = p_left.add_run("THÀNH ỦY HÀ NỘI\n")
+            r_org.bold = True
+            r_org.font.size = Pt(13)
+            if kind == "TO_TRINH" or task.document_type == "TO_TRINH":
+                r_vp = p_left.add_run("VĂN PHÒNG\n")
+                r_vp.bold = True
+                r_vp.font.size = Pt(13)
+            r_star = p_left.add_run("*\n")
+            r_star.bold = True
+            short_code = "TTr/VPTU" if kind == "TO_TRINH" else DOC_TYPE_SHORT_CODES.get((task.document_type or "").upper(), "VB/TU")
+            r_so = p_left.add_run(f"Số ...-{short_code}")
+            r_so.font.size = Pt(13)
+
+            now = datetime.now()
+            p_right = right_cell.paragraphs[0]
+            p_right.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r_party = p_right.add_run("ĐẢNG CỘNG SẢN VIỆT NAM\n")
+            r_party.bold = True
+            r_party.underline = True
+            r_party.font.size = Pt(13)
+            r_date = p_right.add_run(f"Hà Nội, ngày {now.day} tháng {now.month} năm {now.year}")
+            r_date.italic = True
+            r_date.font.size = Pt(13)
+
+            doc_docx.add_paragraph("")
+
+            # Tên loại văn bản & Trích yếu
+            p_type = doc_docx.add_paragraph()
+            p_type.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_type.paragraph_format.space_after = Pt(2)
+            type_label = "TỜ TRÌNH" if kind == "TO_TRINH" else DOC_TYPE_LABELS.get((task.document_type or "").upper(), "VĂN BẢN")
+            r_type = p_type.add_run(type_label)
+            r_type.bold = True
+            r_type.font.size = Pt(15)
+
+            p_title = doc_docx.add_paragraph()
+            p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_title.paragraph_format.space_after = Pt(2)
+            title_text = f"Về việc ban hành {task.title}" if kind == "TO_TRINH" else task.title
+            r_title = p_title.add_run(title_text)
+            r_title.bold = True
+            r_title.font.size = Pt(13)
+
+            p_sep = doc_docx.add_paragraph()
+            p_sep.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_sep.paragraph_format.space_after = Pt(8)
+            r_sep = p_sep.add_run("-----")
+            r_sep.bold = True
+            r_sep.font.size = Pt(13)
 
             q_s = select(DocumentSection).where(DocumentSection.document_id == doc_model.id).order_by(DocumentSection.order_index)
             res_s = await db.execute(q_s)
             for sec in res_s.scalars().all():
-                doc_docx.add_heading(sec.title, level=2)
-                doc_docx.add_paragraph(strip_tags(sec.content_html))
+                if (sec.code or "").upper() != "SEC_PREAMBLE":
+                    p_sec = doc_docx.add_paragraph()
+                    p_sec.paragraph_format.first_line_indent = Cm(1.25)
+                    p_sec.paragraph_format.space_before = Pt(6)
+                    p_sec.paragraph_format.space_after = Pt(4)
+                    r_sec = p_sec.add_run(sec.title)
+                    r_sec.bold = True
+                    r_sec.font.size = Pt(13)
+
+                for para_text in _split_html_paragraphs(sec.content_html):
+                    p_body = doc_docx.add_paragraph(para_text)
+                    p_body.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                    p_body.paragraph_format.first_line_indent = Cm(1.25)
+                    p_body.paragraph_format.line_spacing = 1.35
+                    p_body.paragraph_format.space_after = Pt(4)
 
         elif kind == "EXPLANATION":
             doc_docx.add_heading("BẢNG TỔNG HỢP TIẾP THU - GIẢI TRÌNH Ý KIẾN GÓP Ý", level=0)

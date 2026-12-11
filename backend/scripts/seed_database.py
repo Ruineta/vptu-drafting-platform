@@ -45,6 +45,12 @@ async def backfill_seed_tasks_content(session):
             "sections": [],
         },
         "task-outline-locked": {
+            "task_code": "NV-2026-QDI-003",
+            "preamble_html": (
+                "<p>Căn cứ Điều lệ Đảng; Quy định số 399-QĐ/TW của Trung ương về phân cấp quản lý cán bộ; "
+                "Quy chế làm việc của Ban Chấp hành Đảng bộ Thành phố khóa XVIII; xét đề nghị của Ban Tổ chức Thành ủy, "
+                "Ban Thường vụ Thành ủy ban hành Quy định tiêu chuẩn chức danh cán bộ lãnh đạo, quản lý diện Ban Thường vụ Thành ủy quản lý như sau:</p>"
+            ),
             "outline_html": (
                 "<p><strong>I. Quy định chung về tiêu chuẩn chức danh</strong></p>"
                 "<p>Phạm vi điều chỉnh, đối tượng áp dụng và nguyên tắc đánh giá cán bộ diện Ban Thường vụ Thành ủy quản lý.</p>"
@@ -78,6 +84,12 @@ async def backfill_seed_tasks_content(session):
             ],
         },
         "task-v1-drafting": {
+            "task_code": "NV-2026-DA-004",
+            "preamble_html": (
+                "<p>Thực hiện Nghị quyết Đại hội đại biểu toàn quốc lần thứ XIV của Đảng; Nghị quyết Đại hội đại biểu Đảng bộ thành phố Hà Nội lần thứ XVIII; "
+                "Chương trình hành động của Thành ủy về đẩy mạnh cải cách hành chính, chuyển đổi số trong các cơ quan Đảng; "
+                "căn cứ tình hình thực tiễn của Đảng bộ Thành phố, Ban Thường vụ Thành ủy ban hành Đề án “Cải cách hành chính trong các cơ quan Đảng, đoàn thể TP Hà Nội” như sau:</p>"
+            ),
             "outline_html": (
                 "<p><strong>I. Thực trạng và sự cần thiết cải cách hành chính</strong></p>"
                 "<p>Đánh giá kết quả chuẩn hóa quy trình nội bộ và những tồn tại về xử lý văn bản giấy hiện nay.</p>"
@@ -118,6 +130,12 @@ async def backfill_seed_tasks_content(session):
             ],
         },
         "task-feedback-coll": {
+            "task_code": "NV-2026-CT-005",
+            "preamble_html": (
+                "<p>Thực hiện Nghị quyết số 15-NQ/TW của Bộ Chính trị về phương hướng, nhiệm vụ phát triển Thủ đô Hà Nội; "
+                "trước yêu cầu cấp bách về kiểm soát ô nhiễm không khí, cải tạo môi trường nước các dòng sông nội đô, "
+                "Ban Thường vụ Thành ủy yêu cầu các cấp ủy, tổ chức Đảng tập trung lãnh đạo, chỉ đạo thực hiện tốt các nhiệm vụ trọng tâm sau đây:</p>"
+            ),
             "outline_html": (
                 "<p><strong>I. Bối cảnh và quan điểm chỉ đạo bảo vệ môi trường</strong></p>"
                 "<p>Khẳng định vai trò lãnh đạo toàn diện của các cấp ủy Đảng đối với công tác bảo vệ môi trường Thủ đô.</p>"
@@ -152,6 +170,11 @@ async def backfill_seed_tasks_content(session):
             ],
         },
         "task-comp-review": {
+            "task_code": "NV-2026-QDI-006",
+            "preamble_html": (
+                "<p>Căn cứ Luật Quản lý, sử dụng tài sản công; các quy định của Trung ương về chế độ quản lý tài chính, tài sản của Đảng; "
+                "xét đề nghị của Văn phòng Thành ủy, Ban Thường vụ Thành ủy ban hành Quy định quản lý tài chính, tài sản công tại các cơ quan khối Đảng TP Hà Nội như sau:</p>"
+            ),
             "outline_html": (
                 "<p><strong>I. Quy định chung về quản lý tài chính, tài sản công</strong></p>"
                 "<p>Nguyên tắc sử dụng ngân sách, quản lý trụ sở, phương tiện và trang thiết bị làm việc trong các cơ quan Đảng.</p>"
@@ -187,6 +210,12 @@ async def backfill_seed_tasks_content(session):
             ],
         },
         "task-v2-finalized": {
+            "task_code": "NV-2026-BC-007",
+            "preamble_html": (
+                "<p>Thực hiện kế hoạch tổng kết nhiệm kỳ Đại hội Đảng bộ thành phố Hà Nội lần thứ XVII; "
+                "trên cơ sở báo cáo của các cấp ủy trực thuộc, Ban Cán sự đảng, Đảng đoàn và các sở, ban, ngành Thành phố, "
+                "Thành ủy Hà Nội báo cáo kết quả sơ kết 05 năm thực hiện Nghị quyết Đại hội XVII như sau:</p>"
+            ),
             "outline_html": (
                 "<p><strong>I. Đánh giá kết quả thực hiện các chỉ tiêu kinh tế - xã hội</strong></p>"
                 "<p>Tổng hợp kết quả tăng trưởng kinh tế, thu ngân sách, chuyển dịch cơ cấu và phát triển hạ tầng đô thị.</p>"
@@ -228,6 +257,15 @@ async def backfill_seed_tasks_content(session):
         task = (await session.execute(select(Task).where(Task.id == task_id))).scalar_one_or_none()
         if not task:
             continue
+
+        desired_code = spec.get("task_code")
+        if desired_code and task.task_code != desired_code:
+            conflict = (
+                await session.execute(select(Task.id).where(Task.task_code == desired_code, Task.id != task.id))
+            ).scalar_one_or_none()
+            if not conflict:
+                task.task_code = desired_code
+                changed = True
 
         if not (task.outline_content and task.outline_content.strip()):
             task.outline_content = spec["outline_html"]
@@ -301,6 +339,24 @@ async def backfill_seed_tasks_content(session):
                 created_secs.append(sec)
                 if assignee_id:
                     session.add(SectionPermission(section_id=sec.id, user_id=assignee_id, permission="EDIT"))
+            await session.flush()
+            changed = True
+
+        # Đảm bảo luôn có phần Lời mở đầu / Căn cứ ban hành (SEC_PREAMBLE) ở đầu văn bản
+        preamble_html = spec.get("preamble_html")
+        if preamble_html and not any(s.code == "SEC_PREAMBLE" for s in created_secs):
+            pre_sec = DocumentSection(
+                id=f"sec-{task.id}-00-{target_version.lower()}",
+                document_id=doc.id,
+                code="SEC_PREAMBLE",
+                title="Lời mở đầu / Căn cứ ban hành",
+                order_index=0,
+                assignee_user_id=task.lead_author_id,
+                content_html=preamble_html,
+                version_no=1,
+            )
+            session.add(pre_sec)
+            session.add(SectionPermission(section_id=pre_sec.id, user_id=task.lead_author_id, permission="EDIT"))
             await session.flush()
             changed = True
 
@@ -423,6 +479,39 @@ async def backfill_seed_tasks_content(session):
                 ])
                 changed = True
 
+    # Bổ sung SEC_PREAMBLE cho hồ sơ chủ đạo task-2026-kh-088 nếu chưa có
+    doc_088 = (
+        await session.execute(
+            select(Document).where(
+                Document.task_id == "task-2026-kh-088",
+                Document.kind == "DU_THAO",
+                Document.version == "V2",
+            )
+        )
+    ).scalar_one_or_none()
+    if doc_088:
+        secs_088 = (
+            await session.execute(select(DocumentSection).where(DocumentSection.document_id == doc_088.id))
+        ).scalars().all()
+        if secs_088 and not any(s.code == "SEC_PREAMBLE" for s in secs_088):
+            pre_088 = DocumentSection(
+                id="sec-088-00",
+                document_id=doc_088.id,
+                code="SEC_PREAMBLE",
+                title="Lời mở đầu / Căn cứ ban hành",
+                order_index=0,
+                assignee_user_id="user-ha",
+                content_html=(
+                    "<p>Thực hiện Nghị quyết số 18-NQ/TU ngày 30/12/2022 của Thành ủy Hà Nội về chuyển đổi số, xây dựng thành phố Hà Nội thông minh đến năm 2025, định hướng đến năm 2030; "
+                    "Thông báo số 125-TB/TU ngày 15/01/2026 của Ban Thường vụ Thành ủy và Quy định số 399-QĐ/TW về phân cấp thẩm quyền; "
+                    "căn cứ tình hình thực tiễn tại 126 xã, phường trên địa bàn Thủ đô, Thành ủy Hà Nội ban hành Kế hoạch triển khai thực hiện như sau:</p>"
+                ),
+                version_no=1,
+            )
+            session.add(pre_088)
+            session.add(SectionPermission(section_id=pre_088.id, user_id="user-ha", permission="EDIT"))
+            changed = True
+
     if changed:
         await session.commit()
 
@@ -503,7 +592,7 @@ async def seed():
         )
         # Hồ sơ 3: task-03 - OUTLINE_LOCKED / NONE
         t3 = Task(
-            id="task-outline-locked", task_code="NV-2026-KH-003",
+            id="task-outline-locked", task_code="NV-2026-QDI-003",
             title="Quy định tiêu chuẩn chức danh cán bộ lãnh đạo, quản lý diện Ban Thường vụ Thành ủy quản lý",
             document_type="QUY_DINH", assignment_ref="Quyết định 399-QĐ/TW",
             orientation_text="Chuẩn hóa theo khung tiêu chuẩn chức danh của Trung ương.",
@@ -513,7 +602,7 @@ async def seed():
         )
         # Hồ sơ 4: task-04 - V1_DRAFTING / NONE
         t4 = Task(
-            id="task-v1-drafting", task_code="NV-2026-KH-004",
+            id="task-v1-drafting", task_code="NV-2026-DA-004",
             title="Đề án cải cách hành chính trong các cơ quan Đảng, đoàn thể TP Hà Nội",
             document_type="DE_AN", assignment_ref="Thông báo 89-TB/VPTU",
             orientation_text="Giảm thiểu văn bản giấy, đẩy mạnh họp không giấy tờ.",
@@ -522,7 +611,7 @@ async def seed():
         )
         # Hồ sơ 5: task-05 - FEEDBACK_COLLECTED / NONE
         t5 = Task(
-            id="task-feedback-coll", task_code="NV-2026-KH-005",
+            id="task-feedback-coll", task_code="NV-2026-CT-005",
             title="Chỉ thị tăng cường sự lãnh đạo của Đảng đối với công tác bảo vệ môi trường Thủ đô",
             document_type="CHI_THI", assignment_ref="Nghị quyết số 15-NQ/TW",
             orientation_text="Xử lý triệt để ô nhiễm không khí và các dòng sông nội đô.",
@@ -531,7 +620,7 @@ async def seed():
         )
         # Hồ sơ 6: task-06 - V2_REVISING / NONE
         t6 = Task(
-            id="task-comp-review", task_code="NV-2026-KH-006",
+            id="task-comp-review", task_code="NV-2026-QDI-006",
             title="Quy định quản lý tài chính, tài sản công tại các cơ quan khối Đảng TP Hà Nội",
             document_type="QUY_DINH", assignment_ref="Luật Quản lý tài sản công",
             orientation_text="Thực hành tiết kiệm, chống lãng phí, công khai minh bạch.",
@@ -541,7 +630,7 @@ async def seed():
         )
         # Hồ sơ 7: task-07 - V2_FINALIZED / NONE (Kho lưu trữ)
         t7 = Task(
-            id="task-v2-finalized", task_code="NV-2026-KH-007",
+            id="task-v2-finalized", task_code="NV-2026-BC-007",
             title="Báo cáo sơ kết 05 năm thực hiện Nghị quyết Đại hội Đảng bộ TP Hà Nội lần thứ XVII",
             document_type="BAO_CAO", assignment_ref="Nghị quyết Đại hội XVII",
             orientation_text="Đánh giá khách quan, toàn diện các chỉ tiêu kinh tế - xã hội.",

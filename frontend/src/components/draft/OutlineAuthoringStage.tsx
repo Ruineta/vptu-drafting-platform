@@ -4,19 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { TaskDetailDTO, UserDTO } from '@/lib/types';
 import { usersApi, tasksApi } from '@/lib/api';
 import { TiptapSectionEditor } from '@/components/editor/TiptapSectionEditor';
-import { getDocumentTypeLabel } from '@/lib/constants';
+import { getDocumentTypeLabel, getDocumentTemplateByType } from '@/lib/constants';
 import { AlertCircle, Compass, FileText, Wand2, Users } from 'lucide-react';
 import type { Editor } from '@tiptap/react';
-
-const SAMPLE_OUTLINE_TEMPLATE =
-  '<p><strong>I. Sự cần thiết và căn cứ ban hành</strong></p>' +
-  '<p>Nêu bối cảnh thực tiễn, chủ trương, nghị quyết và văn bản chỉ đạo giao việc làm căn cứ xây dựng văn bản.</p>' +
-  '<p><strong>II. Mục tiêu, yêu cầu trọng tâm</strong></p>' +
-  '<p>Xác định mục tiêu tổng quát, các chỉ tiêu cụ thể và nguyên tắc triển khai thực hiện.</p>' +
-  '<p><strong>III. Nội dung, nhiệm vụ và giải pháp chủ yếu</strong></p>' +
-  '<p>Phân định rõ nhóm nhiệm vụ trọng tâm, lộ trình và giải pháp tổ chức thực hiện.</p>' +
-  '<p><strong>IV. Tổ chức thực hiện</strong></p>' +
-  '<p>Phân công trách nhiệm của các cơ quan, đơn vị chủ trì và đơn vị phối hợp.</p>';
 
 interface OutlineAuthoringStageProps {
   task: TaskDetailDTO;
@@ -90,21 +80,20 @@ export const OutlineAuthoringStage: React.FC<OutlineAuthoringStageProps> = ({
         className="w-full max-w-[850px] bg-white shadow-xl min-h-[1060px] px-12 py-12 sm:px-16 sm:py-14 text-slate-900 font-serif border border-slate-200/90 mx-auto mb-12"
       >
         {/* Quốc hiệu & Tiêu ngữ */}
-        <div className="grid grid-cols-2 text-xs font-serif mb-8 leading-tight">
+        <div className="grid grid-cols-2 text-[13pt] font-serif mb-8 leading-tight">
           <div className="text-center space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-[12px] text-slate-800">
-              ĐẢNG BỘ THÀNH PHỐ HÀ NỘI
+            <p className="font-bold uppercase tracking-wide text-slate-900">
+              THÀNH ỦY HÀ NỘI
             </p>
-            <div className="w-20 h-px bg-slate-400 mx-auto my-1" />
-            <p className="text-[12px] text-slate-600">Đề cương dự thảo</p>
+            <p className="font-bold text-slate-900 leading-none">*</p>
+            <p className="text-slate-700 mt-1">Đề cương dự thảo</p>
           </div>
 
           <div className="text-center space-y-0.5">
-            <p className="font-bold uppercase tracking-wider text-[12px] text-slate-900">
+            <p className="font-bold uppercase tracking-wide text-slate-900 inline-block border-b border-slate-900 pb-0.5">
               ĐẢNG CỘNG SẢN VIỆT NAM
             </p>
-            <div className="w-28 h-px bg-slate-400 mx-auto my-1" />
-            <p className="italic text-slate-600 mt-1 font-serif text-[12px]">
+            <p className="italic text-slate-700 mt-2 font-serif">
               Hà Nội, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
             </p>
           </div>
@@ -228,7 +217,7 @@ export const OutlineAuthoringStage: React.FC<OutlineAuthoringStageProps> = ({
               {canEditOutline && !outlineHtml.replace(/<[^>]+>/g, '').trim() && (
                 <button
                   type="button"
-                  onClick={() => onOutlineChange(SAMPLE_OUTLINE_TEMPLATE)}
+                  onClick={() => onOutlineChange(getDocumentTemplateByType(task.document_type, task.title).outlineHtml)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold cursor-pointer transition"
                 >
                   <Wand2 className="w-3.5 h-3.5" />

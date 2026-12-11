@@ -541,7 +541,7 @@ export const WordRibbonToolbar: React.FC<WordRibbonToolbarProps> = ({
             onClick={() => {
               activeEditor?.chain().focus().unsetAllMarks().clearNodes().run();
               setFontFamily('Times New Roman');
-              setFontSize('14pt');
+              setFontSize('13pt');
             }}
             className="p-1.5 rounded text-slate-700 hover:bg-slate-200/80 disabled:opacity-40 transition"
             title="Xóa định dạng"

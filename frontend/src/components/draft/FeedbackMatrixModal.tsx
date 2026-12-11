@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { FeedbackItemDTO, SectionDTO, TaskDetailDTO } from '@/lib/types';
-import { getResolutionLabel } from '@/lib/constants';
+import { getResolutionLabel, isPreambleSection } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
 import { Check, Edit3, X } from 'lucide-react';
 import clsx from 'clsx';
@@ -27,6 +27,9 @@ const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 
 
 function getShortSectionLabel(item: FeedbackItemDTO, sections: SectionDTO[]): string {
   const sec = sections.find((s) => s.id === item.section_id);
+  if (isPreambleSection(sec)) {
+    return 'Mở đầu';
+  }
   const rawTitle = (item.section_title || sec?.title || '').trim();
   const match = rawTitle.match(/^([IVXLCDM]+|\d+)\b/i);
   if (match) {

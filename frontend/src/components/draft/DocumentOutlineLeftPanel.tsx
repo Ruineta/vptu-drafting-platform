@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { SectionDTO, CommentDTO } from '@/lib/types';
+import { isPreambleSection } from '@/lib/constants';
 import {
   ChevronLeft,
   ChevronRight,
@@ -154,6 +155,8 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
         ) : (
           sections.map((sec, idx) => {
             const isEditing = editingSectionId === sec.id;
+            const isPreamble = isPreambleSection(sec);
+            const displayIndex = sections.slice(0, idx + 1).filter((s) => !isPreambleSection(s)).length;
             const secComments = (comments || []).filter((c) => c.section_id === sec.id);
             const hasContent = Boolean(sec.content_html && sec.content_html.trim() && sec.content_html !== '<p></p>');
 
@@ -181,7 +184,7 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
                         : 'bg-slate-100 text-slate-400'
                   )}
                 >
-                  {idx + 1}
+                  {isPreamble ? 'MĐ' : displayIndex}
                 </span>
 
                 {/* Tiêu đề & trạng thái */}

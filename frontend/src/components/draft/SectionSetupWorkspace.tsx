@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { TaskDetailDTO, OutlineSectionDTO, UserDTO } from '@/lib/types';
 import { usersApi } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
-import { getTaskRoleLabel } from '@/lib/constants';
+import { getTaskRoleLabel, getDocumentTemplateByType, PREAMBLE_SECTION_CODE, isPreambleSection } from '@/lib/constants';
 import {
   Plus,
   Trash2,
@@ -148,33 +148,42 @@ export const SectionSetupWorkspace: React.FC<SectionSetupWorkspaceProps> = ({
 
   const handleExtractFromOutline = () => {
     const parsed = parseOutlineToSuggestedSections(task.outline_content);
+    const templateSections = getDocumentTemplateByType(task.document_type, task.title).defaultSections;
+
     if (parsed.length === 0) {
-      onChangeSections([
-        {
-          code: 'SEC_1',
-          title: 'I. Sự cần thiết và căn cứ ban hành',
-          description: '',
-          order_index: 1,
-          assignee_user_id: '',
-        },
-        {
-          code: 'SEC_2',
-          title: 'II. Mục tiêu, nhiệm vụ và giải pháp chủ yếu',
-          description: '',
-          order_index: 2,
-          assignee_user_id: '',
-        },
-        {
-          code: 'SEC_3',
-          title: 'III. Tổ chức thực hiện',
-          description: '',
-          order_index: 3,
-          assignee_user_id: '',
-        },
-      ]);
+      onChangeSections(
+        templateSections.map((s, idx) => ({
+          code: s.code,
+          title: s.title,
+          description: s.description,
+          order_index: idx + 1,
+          assignee_user_id: task.lead_author?.id || '',
+        }))
+      );
       return;
     }
-    onChangeSections(parsed);
+
+    const hasPreamble = parsed.some((s) => /lời mở đầu|căn cứ ban hành/i.test(s.title));
+    if (!hasPreamble) {
+      const preambleTpl = templateSections.find((s) => s.code === PREAMBLE_SECTION_CODE);
+      if (preambleTpl) {
+        parsed.unshift({
+          code: preambleTpl.code,
+          title: preambleTpl.title,
+          description: preambleTpl.description,
+          order_index: 1,
+          assignee_user_id: task.lead_author?.id || '',
+        });
+      }
+    }
+
+    onChangeSections(
+      parsed.map((s, idx) => ({
+        ...s,
+        code: isPreambleSection(s) || /lời mở đầu|căn cứ ban hành/i.test(s.title) ? PREAMBLE_SECTION_CODE : `SEC_${idx + 1}`,
+        order_index: idx + 1,
+      }))
+    );
   };
 
   const handleUpdateField = (idx: number, field: keyof OutlineSectionDTO, value: string) => {
