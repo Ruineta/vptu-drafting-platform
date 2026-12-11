@@ -17,7 +17,7 @@ import {
   Trash2,
   Save,
   RefreshCw,
-  Pencil,
+  PencilLine,
   Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -168,21 +168,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
               : 'py-2'
       )}
     >
-      {/* Nút Chỉnh sửa / Xong cho đề mục (tránh click nhầm làm mất vùng bôi đen góp ý) */}
-      {canEditThis && !isEditingThis && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSectionClick(sec);
-          }}
-          title="Chỉnh sửa đề mục này"
-          className="print-hide absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white/95 text-slate-600 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 text-[11px] font-sans font-semibold shadow-2xs opacity-85 group-hover:opacity-100 transition cursor-pointer z-10"
-        >
-          <Pencil className="w-3 h-3" />
-          <span>Chỉnh sửa</span>
-        </button>
-      )}
+      {/* Nút Xong thu gọn khung soạn thảo */}
       {isEditingThis && onStopEdit && (
         <button
           type="button"
@@ -200,7 +186,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
 
       {/* Tiêu đề Đề mục (ẩn đối với phần Lời mở đầu / Căn cứ ban hành) */}
       {!isPreamble && (
-        <h2 className="text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm] pr-24">
+        <h2 className="text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5] indent-[1.25cm]">
           {sec.title}
         </h2>
       )}
@@ -322,6 +308,22 @@ const SectionBoxItem = memo(function SectionBoxItem({
                 </span>
               ))}
             </span>
+          )}
+          {canEditThis && (
+            <div className="flex justify-end mt-1 print-hide">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSectionClick(sec);
+                }}
+                title="Chỉnh sửa đề mục này"
+                aria-label="Chỉnh sửa đề mục"
+                className="p-1.5 rounded-md text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition cursor-pointer"
+              >
+                <PencilLine className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
       )}
