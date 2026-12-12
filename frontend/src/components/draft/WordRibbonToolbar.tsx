@@ -25,6 +25,10 @@ import {
   Plus,
   Minus,
   Highlighter,
+  Cloud,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 
 interface WordRibbonToolbarProps {
@@ -41,6 +45,10 @@ interface WordRibbonToolbarProps {
   onSaveActive?: () => void;
   saveTooltip?: string;
   isSaving: boolean;
+  isAutoSaveMode?: boolean;
+  autoSaveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  lastSavedTime?: string | null;
+  onOpenHistory?: () => void;
   onSaveContent: (secId: string, releaseAfterSave?: boolean) => void;
   kind?: 'DU_THAO' | 'TO_TRINH';
   setKind?: (kind: 'DU_THAO' | 'TO_TRINH') => void;
@@ -85,6 +93,10 @@ export const WordRibbonToolbar: React.FC<WordRibbonToolbarProps> = ({
   onSaveActive,
   saveTooltip,
   isSaving,
+  isAutoSaveMode = false,
+  autoSaveStatus = 'idle',
+  lastSavedTime,
+  onOpenHistory,
   onSaveContent,
 }) => {
   const [isColorMenuOpen, setIsColorMenuOpen] = useState(false);
@@ -551,36 +563,74 @@ export const WordRibbonToolbar: React.FC<WordRibbonToolbarProps> = ({
         </div>
       </div>
 
-      {/* Nút Lưu duy nhất trên toàn bộ màn hình - chuẩn Toolbar */}
-      {(() => {
-        const saveEnabled = Boolean(canSave !== undefined ? canSave : editingSectionId);
-        return (
-          <button
-            type="button"
-            disabled={isSaving || !saveEnabled}
-            onClick={() => {
-              if (onSaveActive) {
-                onSaveActive();
-              } else if (editingSectionId) {
-                onSaveContent(editingSectionId, false);
+      {/* Trạng thái Tự động lưu chuẩn Google Docs hoặc Nút Lưu cho bước Đề cương/Phân công */}
+      {isAutoSaveMode ? (
+        <button
+          type="button"
+          onClick={() => onOpenHistory?.()}
+          title="Xem tiến độ xử lý & lịch sử chỉnh sửa"
+          className={clsx(
+            'flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition shrink-0 ml-2 cursor-pointer',
+            autoSaveStatus === 'error'
+              ? 'text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200'
+              : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70'
+          )}
+        >
+          {autoSaveStatus === 'saving' ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+              <span className="font-medium text-slate-600">Đang lưu...</span>
+            </>
+          ) : autoSaveStatus === 'error' ? (
+            <>
+              <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+              <span className="font-medium">Lỗi đồng bộ</span>
+            </>
+          ) : autoSaveStatus === 'saved' ? (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lastSavedTime ? `Đã lưu lúc ${lastSavedTime}` : 'Đã tự động lưu'}</span>
+            </>
+          ) : (
+            <>
+              <Cloud className="w-3.5 h-3.5 text-slate-400" />
+              <span>
+                {lastSavedTime ? `Lần sửa cuối: ${lastSavedTime}` : 'Tự động lưu'}
+              </span>
+            </>
+          )}
+        </button>
+      ) : (
+        (() => {
+          const saveEnabled = Boolean(canSave !== undefined ? canSave : editingSectionId);
+          return (
+            <button
+              type="button"
+              disabled={isSaving || !saveEnabled}
+              onClick={() => {
+                if (onSaveActive) {
+                  onSaveActive();
+                } else if (editingSectionId) {
+                  onSaveContent(editingSectionId, false);
+                }
+              }}
+              className={clsx(
+                'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition shrink-0 ml-2',
+                saveEnabled
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer'
+                  : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
+              )}
+              title={
+                saveTooltip ||
+                (saveEnabled ? 'Lưu nội dung (Ctrl+S)' : 'Chọn một đề mục để chỉnh sửa và lưu')
               }
-            }}
-            className={clsx(
-              'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition shrink-0 ml-2',
-              saveEnabled
-                ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer'
-                : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
-            )}
-            title={
-              saveTooltip ||
-              (saveEnabled ? 'Lưu nội dung (Ctrl+S)' : 'Chọn một đề mục để chỉnh sửa và lưu')
-            }
-          >
-            <Save className={clsx('w-3.5 h-3.5', isSaving && 'animate-spin')} />
-            <span>{isSaving ? 'Đang lưu...' : 'Lưu'}</span>
-          </button>
-        );
-      })()}
+            >
+              <Save className={clsx('w-3.5 h-3.5', isSaving && 'animate-spin')} />
+              <span>{isSaving ? 'Đang lưu...' : 'Lưu'}</span>
+            </button>
+          );
+        })()
+      )}
     </div>
   );
 };

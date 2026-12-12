@@ -102,6 +102,7 @@ export default function CollaborativeDraftPage() {
     setActiveEditor(ed);
   }, []);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   // Xung đột phiên bản khi lưu đồng thời & Đề nghị Merge khi mở lại văn bản
   const [conflictData, setConflictData] = useState<VersionConflictData | null>(null);
@@ -129,7 +130,6 @@ export default function CollaborativeDraftPage() {
   const [selectedDiffItem, setSelectedDiffItem] = useState<EditHistoryItem | null>(null);
   const [diffOps, setDiffOps] = useState<DiffOp[]>([]);
 
-  const autosaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const heartbeatTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isCheckingServerRef = useRef(false);
   const notifiedServerVersionRef = useRef<Record<string, number>>({});
@@ -308,7 +308,13 @@ export default function CollaborativeDraftPage() {
         } else if (isSectionSetupStage && canEditSectionSetup) {
           handleSaveSectionSetup();
         } else if (editingSectionId) {
-          handleSaveContent(editingSectionId, false);
+          void docYjsClientRef.current?.flushSection(
+            editingSectionId,
+            true,
+            activeEditorRef.current && !activeEditorRef.current.isDestroyed
+              ? activeEditorRef.current.getHTML()
+              : syncStateRef.current.editorContent
+          );
         }
         return;
       }
@@ -447,6 +453,20 @@ export default function CollaborativeDraftPage() {
       const data = await sectionsApi.list(task.id, kind, version);
       setSections(data);
 
+      // Cập nhật mốc "Lần sửa cuối" từ đề mục mới nhất
+      const latestMs = data.reduce((max, s) => {
+        const ms = s.updated_at ? new Date(s.updated_at).getTime() : 0;
+        return ms > max ? ms : max;
+      }, 0);
+      if (latestMs > 0) {
+        setLastSavedTime(
+          new Date(latestMs).toLocaleTimeString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        );
+      }
+
       // Xây dựng Timeline từ các đề mục
       const items: EditHistoryItem[] = data.map((sec, idx) => {
         const d = sec.updated_at ? new Date(sec.updated_at) : new Date();
@@ -542,6 +562,19 @@ export default function CollaborativeDraftPage() {
         if (cancelled) return;
         setSections((prev) => prev.map((s) => (s.id === secId ? { ...s, version_no: newVer } : s)));
       },
+      onSyncStateChange: (state, _secId, updatedAt) => {
+        if (cancelled) return;
+        setAutoSaveStatus(state);
+        if (state === 'saved') {
+          const d = updatedAt ? new Date(updatedAt) : new Date();
+          setLastSavedTime(
+            d.toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          );
+        }
+      },
       onRemoteSectionUpdate: (evt) => {
         if (cancelled) return;
         setSections((prev) =>
@@ -589,11 +622,11 @@ export default function CollaborativeDraftPage() {
 
     const handleVisibilityOrUnload = () => {
       if (document.visibilityState === 'hidden') {
-        void client.flushAllPending(true);
+        void client.flushAllPending(true, true);
       }
     };
     const handleBeforeUnloadFlush = () => {
-      void client.flushAllPending(true);
+      void client.flushAllPending(true, true);
     };
     document.addEventListener('visibilitychange', handleVisibilityOrUnload);
     window.addEventListener('beforeunload', handleBeforeUnloadFlush);
@@ -1582,11 +1615,13 @@ export default function CollaborativeDraftPage() {
         saveTooltip={
           isOutlineStage
             ? 'Lưu Đề cương dự thảo (Ctrl+S)'
-            : isSectionSetupStage
-              ? 'Lưu cấu trúc đề mục & phân công (Ctrl+S)'
-              : 'Lưu nội dung đề mục (Ctrl+S)'
+            : 'Lưu cấu trúc đề mục & phân công (Ctrl+S)'
         }
         isSaving={isSaving || savingOutlineOrSetup}
+        isAutoSaveMode={!isOutlineStage && !isSectionSetupStage}
+        autoSaveStatus={autoSaveStatus}
+        lastSavedTime={lastSavedTime}
+        onOpenHistory={() => setIsHistoryModalOpen(true)}
         onSaveContent={handleSaveContent}
         kind={kind}
         setKind={handleSwitchKind}

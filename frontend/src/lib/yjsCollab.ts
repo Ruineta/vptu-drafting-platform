@@ -45,6 +45,11 @@ export interface DocumentYjsClientOptions {
   onRemoteSectionUpdate?: (event: LiveSectionUpdateEvent) => void;
   onDraftVersionChange?: (sectionId: string, draftVer: number) => void;
   onPeerPresence?: (event: PeerPresenceEvent) => void;
+  onSyncStateChange?: (
+    state: 'saving' | 'saved' | 'error',
+    sectionId: string,
+    updatedAt?: string
+  ) => void;
 }
 
 const PING_INTERVAL_MS = 25_000;
@@ -75,6 +80,8 @@ export class DocumentYjsClient {
   private pendingUpdates = new Map<string, Uint8Array[]>();
   private syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private maxWaitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private revisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private dirtyForRevision = new Set<string>();
   private liveQueues = new Map<string, Uint8Array[]>();
   private liveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private suppressedSections = new Set<string>();
@@ -88,6 +95,7 @@ export class DocumentYjsClient {
   private onRemoteSectionUpdate?: DocumentYjsClientOptions['onRemoteSectionUpdate'];
   private onDraftVersionChange?: DocumentYjsClientOptions['onDraftVersionChange'];
   private onPeerPresence?: DocumentYjsClientOptions['onPeerPresence'];
+  private onSyncStateChange?: DocumentYjsClientOptions['onSyncStateChange'];
 
   constructor(opts: DocumentYjsClientOptions) {
     this.docId = opts.docId;
@@ -95,6 +103,7 @@ export class DocumentYjsClient {
     this.onRemoteSectionUpdate = opts.onRemoteSectionUpdate;
     this.onDraftVersionChange = opts.onDraftVersionChange;
     this.onPeerPresence = opts.onPeerPresence;
+    this.onSyncStateChange = opts.onSyncStateChange;
 
     void this.connect();
   }
@@ -115,6 +124,8 @@ export class DocumentYjsClient {
 
     const listener = (update: Uint8Array, origin: unknown) => {
       if (this.destroyed || origin === 'remote' || this.suppressedSections.has(sectionId)) return;
+      this.onSyncStateChange?.('saving', sectionId);
+      this.dirtyForRevision.add(sectionId);
 
       // 1. Luồng phát tán trực tiếp siêu tốc (30ms throttle) — gõ liên tục vẫn truyền từng cụm phím ngay lập tức
       const liveQ = this.liveQueues.get(sectionId) || [];
@@ -153,6 +164,17 @@ export class DocumentYjsClient {
         }, 2500);
         this.maxWaitTimers.set(sectionId, maxTimer);
       }
+
+      // 3. Tự động chốt mốc lịch sử (Google Docs Version History) sau 15s ngừng gõ
+      const prevRevTimer = this.revisionTimers.get(sectionId);
+      if (prevRevTimer) clearTimeout(prevRevTimer);
+      const revTimer = setTimeout(() => {
+        this.revisionTimers.delete(sectionId);
+        if (this.dirtyForRevision.has(sectionId)) {
+          void this.flushSection(sectionId, true);
+        }
+      }, 15000);
+      this.revisionTimers.set(sectionId, revTimer);
     };
 
     ydoc.on('update', listener);
@@ -386,6 +408,11 @@ export class DocumentYjsClient {
               this.draftVers.set(secId, msg.draft_ver);
               this.onDraftVersionChange?.(secId, msg.draft_ver);
             }
+            if (!this.pendingUpdates.has(secId)) {
+              this.onSyncStateChange?.('saved', secId, msg.updated_at);
+            }
+          } else if (msg.type === 'error' && msg.section_id) {
+            this.onSyncStateChange?.('error', msg.section_id as string);
           } else if (msg.type === 'presence' && msg.actor_id) {
             this.onPeerPresence?.({
               actorId: msg.actor_id,
@@ -429,6 +456,14 @@ export class DocumentYjsClient {
       this.syncTimers.delete(sectionId);
     }
     this.clearMaxWaitTimer(sectionId);
+    if (createRevision) {
+      this.dirtyForRevision.delete(sectionId);
+      const revTimer = this.revisionTimers.get(sectionId);
+      if (revTimer) {
+        clearTimeout(revTimer);
+        this.revisionTimers.delete(sectionId);
+      }
+    }
     const liveTimer = this.liveTimers.get(sectionId);
     if (liveTimer) {
       clearTimeout(liveTimer);
@@ -511,6 +546,7 @@ export class DocumentYjsClient {
     this.hasYjsStateMap.set(sectionId, true);
     this.draftVers.set(sectionId, res.draft_ver);
     this.onDraftVersionChange?.(sectionId, res.draft_ver);
+    this.onSyncStateChange?.('saved', sectionId, res.updated_at);
     return {
       draftVer: res.draft_ver,
       contentHtml: res.content_html || html || '',
@@ -518,15 +554,20 @@ export class DocumentYjsClient {
     };
   }
 
-  public async flushAllPending(forceSendHtml = false): Promise<void> {
+  public async flushAllPending(
+    forceSendHtml = false,
+    createRevisionIfDirty = false
+  ): Promise<void> {
     if (this.destroyed) return;
     const dirtyIds = new Set<string>([
       ...this.pendingUpdates.keys(),
       ...this.syncTimers.keys(),
       ...this.maxWaitTimers.keys(),
+      ...(createRevisionIfDirty ? this.dirtyForRevision : []),
     ]);
     for (const secId of dirtyIds) {
-      await this.flushSection(secId, false, undefined, forceSendHtml);
+      const shouldRev = createRevisionIfDirty && this.dirtyForRevision.has(secId);
+      await this.flushSection(secId, shouldRev, undefined, forceSendHtml);
     }
   }
 
@@ -544,6 +585,11 @@ export class DocumentYjsClient {
       clearTimeout(timer);
     }
     this.maxWaitTimers.clear();
+    for (const timer of this.revisionTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.revisionTimers.clear();
+    this.dirtyForRevision.clear();
     for (const timer of this.liveTimers.values()) {
       clearTimeout(timer);
     }
