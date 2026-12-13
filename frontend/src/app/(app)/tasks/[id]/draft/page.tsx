@@ -50,7 +50,7 @@ import { getDocumentTypeLabel } from '@/lib/constants';
 
 export default function CollaborativeDraftPage() {
   const router = useRouter();
-  const { task, reload, requestAction } = useTaskWorkspace();
+  const { task, isLoading: workspaceLoading, error: workspaceError, reload, requestAction } = useTaskWorkspace();
   const { user } = useAuth();
 
   const [kind, setKind] = useState<'DU_THAO' | 'TO_TRINH'>('DU_THAO');
@@ -131,6 +131,8 @@ export default function CollaborativeDraftPage() {
   const [diffOps, setDiffOps] = useState<DiffOp[]>([]);
 
   const heartbeatTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSavedHtmlBySectionRef = useRef<Record<string, string>>({});
+  const saveHandlerRef = useRef<() => void>(() => {});
   const isCheckingServerRef = useRef(false);
   const notifiedServerVersionRef = useRef<Record<string, number>>({});
   const highlightTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -275,8 +277,11 @@ export default function CollaborativeDraftPage() {
     }
   };
 
-  // Kiểm tra trạng thái có thay đổi chưa lưu
+  // Kiểm tra trạng thái có thay đổi chưa lưu (so sánh với mốc đã lưu cuối cùng, không so với live sections)
   const currentEditingSection = sections.find((s) => s.id === editingSectionId);
+  const lastSavedEditingHtml = editingSectionId
+    ? lastSavedHtmlBySectionRef.current[editingSectionId] ?? currentEditingSection?.content_html ?? ''
+    : '';
   const isDirty = Boolean(
     (isOutlineStage &&
       canEditOutline &&
@@ -284,7 +289,7 @@ export default function CollaborativeDraftPage() {
         orientationDraftText !== (task?.orientation_text || ''))) ||
       (editingSectionId &&
         currentEditingSection &&
-        editorContent !== (currentEditingSection.content_html || ''))
+        editorContent !== lastSavedEditingHtml)
   );
 
   syncStateRef.current = {
@@ -300,22 +305,10 @@ export default function CollaborativeDraftPage() {
   // Phím tắt Esc & Phím tắt lưu Ctrl+S
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Phím tắt lưu Ctrl+S
+      // Phím tắt lưu Ctrl+S (đi qua handler thống nhất tránh stale closure & bỏ qua 409/toast)
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (isOutlineStage && canEditOutline) {
-          handleSaveOutlineDraft();
-        } else if (isSectionSetupStage && canEditSectionSetup) {
-          handleSaveSectionSetup();
-        } else if (editingSectionId) {
-          void docYjsClientRef.current?.flushSection(
-            editingSectionId,
-            true,
-            activeEditorRef.current && !activeEditorRef.current.isDestroyed
-              ? activeEditorRef.current.getHTML()
-              : syncStateRef.current.editorContent
-          );
-        }
+        saveHandlerRef.current();
         return;
       }
 
@@ -451,6 +444,11 @@ export default function CollaborativeDraftPage() {
     try {
       setLoadingSections(true);
       const data = await sectionsApi.list(task.id, kind, version);
+      const savedMap: Record<string, string> = {};
+      data.forEach((s) => {
+        savedMap[s.id] = s.content_html || '';
+      });
+      lastSavedHtmlBySectionRef.current = savedMap;
       setSections(data);
 
       // Cập nhật mốc "Lần sửa cuối" từ đề mục mới nhất
@@ -721,7 +719,8 @@ export default function CollaborativeDraftPage() {
     const currentSec = syncStateRef.current.sections.find((s) => s.id === secId);
     if (!currentSec) return;
 
-    const hasChanged = liveHtml !== (currentSec.content_html || '');
+    const baselineHtml = lastSavedHtmlBySectionRef.current[secId] ?? currentSec.content_html ?? '';
+    const hasChanged = liveHtml !== baselineHtml;
     if (!hasChanged && !syncStateRef.current.isDirty) return;
 
     syncStateRef.current.editorContent = liveHtml;
@@ -735,12 +734,14 @@ export default function CollaborativeDraftPage() {
         docYjsClientRef.current.setLatestSectionHtml(secId, liveHtml);
         const synced = await docYjsClientRef.current.flushSection(secId, false, liveHtml, true);
         if (synced) {
+          const finalHtml = synced.contentHtml || liveHtml;
+          lastSavedHtmlBySectionRef.current[secId] = finalHtml;
           setSections((prev) =>
             prev.map((s) =>
               s.id === secId
                 ? {
                     ...s,
-                    content_html: synced.contentHtml || liveHtml,
+                    content_html: finalHtml,
                     version_no: synced.draftVer,
                     updated_at: synced.updatedAt,
                   }
@@ -755,12 +756,14 @@ export default function CollaborativeDraftPage() {
           create_revision: false,
           force_resolve: true,
         });
+        const finalHtml = synced.content_html || liveHtml;
+        lastSavedHtmlBySectionRef.current[secId] = finalHtml;
         setSections((prev) =>
           prev.map((s) =>
             s.id === secId
               ? {
                   ...s,
-                  content_html: synced.content_html || liveHtml,
+                  content_html: finalHtml,
                   version_no: synced.draft_ver,
                   updated_at: synced.updated_at,
                 }
@@ -1028,6 +1031,7 @@ export default function CollaborativeDraftPage() {
         version_no: savedVersion,
         updated_at: savedUpdatedAt,
       };
+      lastSavedHtmlBySectionRef.current[secId] = savedHtml;
       void forceOverwrite;
 
       // Xóa unmerged conflict & pending update nếu có
@@ -1261,8 +1265,12 @@ export default function CollaborativeDraftPage() {
     setDiffOps(ops);
   };
 
-  // Google Docs Text Selection Listener
+  // Google Docs Text Selection Listener (chỉ bật khi có quyền góp ý ở đúng giai đoạn)
   const handleMouseUp = () => {
+    if (!task?.allowed_actions.includes('COMMENT')) {
+      setSelectionBubble(null);
+      return;
+    }
     setTimeout(() => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) {
@@ -1513,6 +1521,12 @@ export default function CollaborativeDraftPage() {
       return;
     }
 
+    const pendingIds = Object.keys(pendingSectionUpdates);
+    if (pendingIds.length > 0) {
+      showToast('Có đề mục vừa được đồng nghiệp cập nhật trên máy chủ. Vui lòng hợp nhất hoặc nạp bản mới trước khi chuyển bước!', 'error');
+      return;
+    }
+
     if (actionCode === 'SUBMIT_OUTLINE' && canEditOutline) {
       const ok = await handleSaveOutlineDraft();
       if (!ok) return;
@@ -1522,6 +1536,8 @@ export default function CollaborativeDraftPage() {
     } else if (editingSectionId && isDirty) {
       const ok = await handleSaveContent(editingSectionId, true);
       if (!ok) return;
+    } else if (docYjsClientRef.current) {
+      await docYjsClientRef.current.flushAllPending(true, true);
     }
 
     if (actionCode === 'SUBMIT_V2') {
@@ -1545,12 +1561,46 @@ export default function CollaborativeDraftPage() {
     setActiveRightTab((prev) => (prev === tab ? null : tab));
   };
 
-  if (!task) return null;
+  if (workspaceLoading) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-50 flex items-center justify-center">
+        <div className="text-center space-y-2">
+          <div className="w-8 h-8 border-2 border-blue-700 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-slate-600">Đang tải hồ sơ dự thảo...</p>
+        </div>
+      </div>
+    );
+  }
 
-  const canComment =
-    task.allowed_actions.includes('COMMENT') ||
-    task.workflow_state === 'FEEDBACK_COLLECTED' ||
-    task.my_task_role === 'REVIEWER';
+  if (workspaceError || !task) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 max-w-md w-full text-center space-y-4">
+          <p className="text-sm font-medium text-slate-800">
+            {workspaceError || 'Không tìm thấy hồ sơ dự thảo hoặc bạn không có quyền truy cập.'}
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void reload()}
+              className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-700 text-white hover:bg-blue-800 transition cursor-pointer"
+            >
+              Thử lại
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+            >
+              Về bàn làm việc
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const canComment = task.allowed_actions.includes('COMMENT');
 
   const toolbarCanSave = Boolean(
     (isOutlineStage && canEditOutline) ||
@@ -1564,9 +1614,14 @@ export default function CollaborativeDraftPage() {
     } else if (isSectionSetupStage && canEditSectionSetup) {
       handleSaveSectionSetup();
     } else if (editingSectionId) {
-      handleSaveContent(editingSectionId, false);
+      const liveHtml =
+        activeEditorRef.current && !activeEditorRef.current.isDestroyed
+          ? activeEditorRef.current.getHTML()
+          : editorContent;
+      void handleSaveContent(editingSectionId, false, false, liveHtml);
     }
   };
+  saveHandlerRef.current = handleToolbarSaveActive;
 
   const totalFeedbackCount = feedbackItems.length || comments.length;
   const nowMs = Date.now();
@@ -1590,7 +1645,7 @@ export default function CollaborativeDraftPage() {
   void presenceTick;
 
   return (
-    <div className="font-sans fixed inset-0 z-50 bg-[#eef2f6] flex flex-col overflow-hidden select-none">
+    <div className="font-sans fixed inset-0 z-50 bg-[#eef2f6] flex flex-col overflow-hidden">
       {/* 1. THANH TIÊU ĐỀ TRÊN CÙNG (TOP HEADER BAR) */}
       <DraftHeader
         task={task}
@@ -1640,6 +1695,7 @@ export default function CollaborativeDraftPage() {
           kind={kind}
           setKind={handleSwitchKind}
           taskTitle={task.title}
+          documentType={task.document_type}
           documentTypeLabel={getDocumentTypeLabel(task.document_type)}
           workflowState={task.workflow_state}
           canManageSections={canEditSectionSetup}

@@ -137,41 +137,38 @@ export default function V2PackagingPage() {
             <div className="space-y-2 pt-2">
               <p className="text-xs font-semibold text-stone-700">Tải các tài liệu cấu thành bộ hồ sơ:</p>
 
-              <a
-                href={packageApi.exportDoc(task.id, 'DU_THAO')}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition"
+              <button
+                type="button"
+                onClick={() => void packageApi.downloadDoc(task.id, 'DU_THAO', `DuThao_${task.task_code}.docx`)}
+                className="w-full flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <FileDown className="w-4 h-4 text-brand-700" /> 1. Bản thảo Dự thảo văn bản (Word / HTML)
+                  <FileDown className="w-4 h-4 text-brand-700" /> 1. Bản thảo Dự thảo văn bản (Word)
                 </span>
                 <Download className="w-3.5 h-3.5 text-stone-400" />
-              </a>
+              </button>
 
-              <a
-                href={packageApi.exportDoc(task.id, 'TO_TRINH')}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition"
+              <button
+                type="button"
+                onClick={() => void packageApi.downloadDoc(task.id, 'TO_TRINH', `ToTrinh_${task.task_code}.docx`)}
+                className="w-full flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   <FileDown className="w-4 h-4 text-brand-700" /> 2. Tờ trình Ban Thường vụ Thành ủy
                 </span>
                 <Download className="w-3.5 h-3.5 text-stone-400" />
-              </a>
+              </button>
 
-              <a
-                href={packageApi.exportDoc(task.id, 'EXPLANATION')}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition"
+              <button
+                type="button"
+                onClick={() => void packageApi.downloadDoc(task.id, 'EXPLANATION', `BangTiepThu_${task.task_code}.docx`)}
+                className="w-full flex items-center justify-between p-2.5 rounded border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-800 transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   <FileDown className="w-4 h-4 text-brand-700" /> 3. Bảng tổng hợp tiếp thu - giải trình
                 </span>
                 <Download className="w-3.5 h-3.5 text-stone-400" />
-              </a>
+              </button>
             </div>
           </Card>
         </div>

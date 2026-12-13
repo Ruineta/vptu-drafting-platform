@@ -7,6 +7,7 @@ import {
   FileText,
   ArrowLeft,
   Download,
+  X,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { ACTION_LABELS, FSM_TRANSITION_ACTIONS } from '@/lib/constants';
@@ -90,6 +91,14 @@ export const DraftHeader: React.FC<DraftHeaderProps> = ({
             );
           })}
 
+        <button
+          type="button"
+          onClick={onExitRequest}
+          title="Đóng trình soạn thảo"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
     </header>
   );

@@ -528,30 +528,42 @@ export class DocumentYjsClient {
     }
 
     // Chốt mốc lịch sử (createRevision=true) hoặc fallback HTTP khi WS chưa sẵn sàng
-    const res = await sectionsApi.syncYjs(sectionId, {
-      draft_ver: currentVer,
-      update_b64: updateB64,
-      state_vector_b64: stateVectorB64,
-      content_html: html,
-      create_revision: createRevision,
-      force_resolve: true,
-    });
+    try {
+      const res = await sectionsApi.syncYjs(sectionId, {
+        draft_ver: currentVer,
+        update_b64: updateB64,
+        state_vector_b64: stateVectorB64,
+        content_html: html,
+        create_revision: createRevision,
+        force_resolve: true,
+      });
 
-    if (res.server_diff_b64) {
-      const diff = base64ToUint8(res.server_diff_b64);
-      if (diff.length > 0) {
-        Y.applyUpdate(ydoc, diff, 'remote');
+      if (res.server_diff_b64) {
+        const diff = base64ToUint8(res.server_diff_b64);
+        if (diff.length > 0) {
+          Y.applyUpdate(ydoc, diff, 'remote');
+        }
       }
+      this.hasYjsStateMap.set(sectionId, true);
+      this.draftVers.set(sectionId, res.draft_ver);
+      this.onDraftVersionChange?.(sectionId, res.draft_ver);
+      this.onSyncStateChange?.('saved', sectionId, res.updated_at);
+      return {
+        draftVer: res.draft_ver,
+        contentHtml: res.content_html || html || '',
+        updatedAt: res.updated_at,
+      };
+    } catch (err) {
+      if (mergedUpdate) {
+        const rest = this.pendingUpdates.get(sectionId) || [];
+        this.pendingUpdates.set(sectionId, [mergedUpdate, ...rest]);
+      }
+      this.onSyncStateChange?.('error', sectionId);
+      if (createRevision) {
+        throw err;
+      }
+      return null;
     }
-    this.hasYjsStateMap.set(sectionId, true);
-    this.draftVers.set(sectionId, res.draft_ver);
-    this.onDraftVersionChange?.(sectionId, res.draft_ver);
-    this.onSyncStateChange?.('saved', sectionId, res.updated_at);
-    return {
-      draftVer: res.draft_ver,
-      contentHtml: res.content_html || html || '',
-      updatedAt: res.updated_at,
-    };
   }
 
   public async flushAllPending(

@@ -20,6 +20,12 @@ async def list_users(
     UC01, UC03: Lấy danh sách cán bộ phục vụ giao việc và phân công đề mục
     """
     query = select(User).where(User.is_active == True)
+    is_internal = bool(current_user.department and current_user.department.is_internal)
+    if current_user.system_role != "ADMIN":
+        query = query.where(User.system_role != "ADMIN")
+        if not is_internal:
+            # Tài khoản đơn vị phối hợp bên ngoài không được liệt kê danh bạ cán bộ nội bộ VPTU
+            query = query.where(User.department_id == current_user.department_id)
     if system_role:
         query = query.where(User.system_role == system_role)
     if q and q.strip():

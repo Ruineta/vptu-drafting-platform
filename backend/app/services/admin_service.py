@@ -1,7 +1,8 @@
+import time
 from typing import List, Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from backend.app.models.entities import User, Department, AuditLog, DocumentSection, Task
+from backend.app.models.entities import User, Department, AuditLog, Document, DocumentSection, Task
 from backend.app.schemas.schemas import (
     UserDTO, DepartmentDTO, AdminUserCreateRequest, AdminUserPatchRequest,
     ActiveLockDTO, DepartmentRef
@@ -14,7 +15,9 @@ from backend.app.core.security import (
     revoke_user_sessions,
     get_scopes_for_user,
 )
-from backend.app.core.errors import NotFoundError, ForbiddenActionError
+from backend.app.core.errors import NotFoundError, ForbiddenActionError, ValidationError
+
+ALLOWED_SYSTEM_ROLES = {"ADMIN", "LEADER", "STAFF", "REVIEWER"}
 
 class AdminService:
     @staticmethod
@@ -43,8 +46,16 @@ class AdminService:
 
     @staticmethod
     async def create_user(db: AsyncSession, req: AdminUserCreateRequest, actor: Optional[User] = None) -> UserDTO:
+        if req.system_role not in ALLOWED_SYSTEM_ROLES:
+            raise ValidationError("Vai trò hệ thống không hợp lệ")
+        if not req.username or not req.username.strip():
+            raise ValidationError("Tên đăng nhập không được để trống")
+        dup = (await db.execute(select(User.id).where(User.username == req.username.strip()))).scalar_one_or_none()
+        if dup:
+            raise ValidationError("Tên đăng nhập đã tồn tại trong hệ thống")
+
         user = User(
-            username=req.username,
+            username=req.username.strip(),
             password_hash=hash_password(req.password),
             full_name=req.full_name,
             position_title=req.position_title,
@@ -113,6 +124,10 @@ class AdminService:
             user.position_title = req.position_title
             changed_fields["position_title"] = req.position_title
         if req.system_role is not None and req.system_role != user.system_role:
+            if req.system_role not in ALLOWED_SYSTEM_ROLES:
+                raise ValidationError("Vai trò hệ thống không hợp lệ")
+            if actor and actor.id == user.id and req.system_role != "ADMIN":
+                raise ForbiddenActionError("Quản trị viên không thể tự hạ quyền của chính mình")
             changed_fields["old_role"] = user.system_role
             changed_fields["new_role"] = req.system_role
             user.system_role = req.system_role
@@ -122,6 +137,8 @@ class AdminService:
             user.department_id = req.department_id
             authz_changed = True
         if req.is_active is not None and req.is_active != user.is_active:
+            if actor and actor.id == user.id and not req.is_active:
+                raise ForbiddenActionError("Quản trị viên không thể tự vô hiệu hóa tài khoản của chính mình")
             changed_fields["is_active"] = req.is_active
             user.is_active = req.is_active
             authz_changed = True
@@ -194,17 +211,28 @@ class AdminService:
         active_dict = await lock_store.list_active_locks()
         dtos = []
         for sid, lk in active_dict.items():
-            q_s = select(DocumentSection).where(DocumentSection.id == sid)
-            res_s = await db.execute(q_s)
-            sec = res_s.scalar_one_or_none()
-            sec_title = sec.title if sec else sid
+            q_s = (
+                select(DocumentSection, Task.task_code)
+                .join(Document, DocumentSection.document_id == Document.id)
+                .join(Task, Document.task_id == Task.id)
+                .where(DocumentSection.id == sid)
+            )
+            row = (await db.execute(q_s)).first()
+            sec_title = row[0].title if row else sid
+            t_code = row[1] if row else "—"
+            raw_exp = lk.get("expires_at")
+            exp_iso = (
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(raw_exp))
+                if isinstance(raw_exp, (int, float))
+                else str(raw_exp or "")
+            )
 
             dtos.append(ActiveLockDTO(
                 section_id=sid,
                 section_title=sec_title,
-                task_code="NV-2026-KH-088",
+                task_code=t_code,
                 user_name=lk["user_name"],
-                expires_at=lk["expires_at"]
+                expires_at=exp_iso
             ))
         return dtos
 

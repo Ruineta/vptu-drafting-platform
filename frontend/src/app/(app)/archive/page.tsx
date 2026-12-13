@@ -6,6 +6,7 @@ import { tasksApi } from '@/lib/api';
 import { TaskSummaryDTO } from '@/lib/types';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Pagination } from '@/components/common/Pagination';
 import { UnifiedStatusBadge } from '@/components/ui/Badge';
 import { getDocumentTypeLabel } from '@/lib/constants';
 import { Archive, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, SquareArrowOutUpRight } from 'lucide-react';
@@ -14,15 +15,19 @@ export default function CompletedArchivePage() {
   const [tasks, setTasks] = useState<TaskSummaryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const pageSize = 20;
 
-  const loadArchive = async (targetPage = page) => {
+  const loadArchive = async (targetPage = page, queryOverride?: string) => {
+    const qVal = queryOverride !== undefined ? queryOverride : appliedSearch;
     try {
       setLoading(true);
-      const res = await tasksApi.archive(searchTerm || undefined, targetPage, pageSize);
+      setLoadError('');
+      const res = await tasksApi.archive(qVal || undefined, targetPage, pageSize);
       const items = Array.isArray(res) ? res : (res as any)?.items || [];
       setTasks(items);
       const tot = (res as any)?.total ?? items.length;
@@ -31,19 +36,20 @@ export default function CompletedArchivePage() {
       setTotalPages(tPages);
       setPage(targetPage);
     } catch (err: any) {
-      alert(err.message || 'Lỗi tải kho lưu trữ');
+      setLoadError(err.message || 'Lỗi tải kho lưu trữ');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadArchive(1);
+    loadArchive(1, '');
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    loadArchive(1);
+    setAppliedSearch(searchTerm);
+    loadArchive(1, searchTerm);
   };
 
   return (
@@ -54,6 +60,14 @@ export default function CompletedArchivePage() {
       </h1>
 
       <Card>
+        {loadError && (
+          <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between gap-3">
+            <span>{loadError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => loadArchive(page)}>
+              Thử lại
+            </Button>
+          </div>
+        )}
         <form onSubmit={handleSearch} className="flex gap-2 w-full sm:w-96 mb-4">
           <div className="relative flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -134,71 +148,12 @@ export default function CompletedArchivePage() {
 
             {/* THANH ĐIỀU HƯỚNG PHÂN TRANG KHO LƯU TRỮ */}
             {totalCount > 0 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 text-sm text-slate-600 mt-2">
-                <div className="font-medium text-slate-500">
-                  Hiển thị <span className="font-semibold text-slate-800">{(page - 1) * pageSize + 1}</span> -{' '}
-                  <span className="font-semibold text-slate-800">{Math.min(page * pageSize, totalCount)}</span> trên tổng số{' '}
-                  <span className="font-semibold text-blue-700">{totalCount}</span> hồ sơ lưu trữ
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={page <= 1 || loading}
-                    onClick={() => loadArchive(1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang đầu"
-                  >
-                    <ChevronsLeft className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={page <= 1 || loading}
-                    onClick={() => loadArchive(page - 1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang trước"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center gap-1 mx-0.5">
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
-                      <button
-                        key={pNum}
-                        disabled={loading}
-                        onClick={() => loadArchive(pNum)}
-                        className={`w-8 h-8 rounded-md text-sm font-semibold transition ${pNum === page
-                          ? 'bg-blue-700 text-white shadow-xs font-bold'
-                          : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                          }`}
-                      >
-                        {pNum}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={page >= totalPages || loading}
-                    onClick={() => loadArchive(page + 1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang sau"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={page >= totalPages || loading}
-                    onClick={() => loadArchive(totalPages)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang cuối"
-                  >
-                    <ChevronsRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+              <Pagination
+                currentPage={page}
+                totalItems={totalCount}
+                pageSize={pageSize}
+                onPageChange={(pNum) => loadArchive(pNum)}
+              />
             )}
           </>
         )}

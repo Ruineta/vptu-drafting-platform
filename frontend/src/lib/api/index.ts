@@ -1,6 +1,6 @@
 // Hợp đồng gọi API RESTful phía Frontend khớp 100% backend FastAPI v1
 
-import { apiClient } from './client';
+import { apiClient, getStoredToken } from './client';
 import {
   LoginResponse,
   DemoAccountDTO,
@@ -12,6 +12,7 @@ import {
   TaskPatchRequest,
   TransitionRequest,
   AddMemberRequest,
+  MemberDTO,
   ReferenceDTO,
   ReferenceCreateRequest,
   OutlineDTO,
@@ -32,7 +33,6 @@ import {
   DiffDecisionRequest,
   FeedbackItemDTO,
   FeedbackUpdateRequest,
-  FeedbackAdjudicateRequest,
   PackageStatusDTO,
   DashboardDTO,
   DepartmentDTO,
@@ -146,7 +146,7 @@ export const tasksApi = {
       body: JSON.stringify(data),
     }),
   addMember: (id: string, data: AddMemberRequest) =>
-    apiClient<TaskDetailDTO>(`/tasks/${id}/members`, {
+    apiClient<MemberDTO[]>(`/tasks/${id}/members`, {
       method: 'POST',
       body: JSON.stringify(data),
     }),
@@ -160,7 +160,7 @@ export const tasksApi = {
       method: 'DELETE',
     }),
   removeMember: (id: string, userId: string) =>
-    apiClient<void>(`/tasks/${id}/members/${userId}`, {
+    apiClient<MemberDTO[]>(`/tasks/${id}/members/${userId}`, {
       method: 'DELETE',
     }),
 };
@@ -186,9 +186,9 @@ export const outlineApi = {
       body: JSON.stringify(data),
     }),
   setPermissions: (taskId: string, permissions: Array<{ section_id: string; user_id: string; permission: string }>) =>
-    apiClient<OutlineDTO>(`/tasks/${taskId}/outline/permissions`, {
+    apiClient<OutlineDTO>(`/tasks/${taskId}/section-permissions`, {
       method: 'PUT',
-      body: JSON.stringify({ permissions }),
+      body: JSON.stringify(permissions),
     }),
 };
 
@@ -323,21 +323,33 @@ export const feedbackApi = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
-  adjudicate: (taskId: string, itemId: string, data: FeedbackAdjudicateRequest) =>
-    apiClient<FeedbackItemDTO>(`/tasks/${taskId}/feedback-items/${itemId}/adjudicate`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  syncToV2: (taskId: string) =>
-    apiClient<{ synced_count: number; message: string }>(`/tasks/${taskId}/feedback-items/sync-to-v2`, {
-      method: 'POST',
-    }),
 };
 
 export const packageApi = {
   getStatus: (taskId: string) => apiClient<PackageStatusDTO>(`/tasks/${taskId}/package`),
   exportDoc: (taskId: string, kind = 'DU_THAO') =>
     `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'}/tasks/${taskId}/package/export?kind=${kind}`,
+  downloadDoc: async (taskId: string, kind = 'DU_THAO', fallbackFilename?: string) => {
+    const token = getStoredToken();
+    const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'}/tasks/${taskId}/package/export?kind=${encodeURIComponent(kind)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) {
+      throw new Error('Không thể tải xuống tài liệu. Vui lòng đăng nhập lại hoặc thử lại sau.');
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fallbackFilename || `${kind.toLowerCase()}_${taskId}.docx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
 };
 
 export const usersApi = {

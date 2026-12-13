@@ -182,7 +182,7 @@ export const UnifiedStatusBadge: React.FC<{
       dot: 'bg-indigo-600',
     },
     V2_FINALIZED: {
-      label: 'Đã ban hành',
+      label: 'Đã đóng gói hồ sơ',
       bg: 'bg-emerald-100',
       text: 'text-emerald-950',
       border: 'border-emerald-300',

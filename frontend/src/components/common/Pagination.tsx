@@ -56,7 +56,7 @@ export function Pagination({
                 onPageSizeChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-red-600 cursor-pointer"
+              className="bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-md px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
             >
               {pageSizeOptions.map((size) => (
                 <option key={size} value={size}>
@@ -72,7 +72,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(1)}
           disabled={currentPage <= 1}
-          className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
           title="Trang đầu"
         >
           <ChevronsLeft className="w-3.5 h-3.5" />
@@ -81,7 +81,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage <= 1}
-          className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
           title="Trang trước"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -100,9 +100,9 @@ export function Pagination({
             <button
               key={`page-${page}`}
               onClick={() => onPageChange(Number(page))}
-              className={`min-w-[28px] h-7 px-1.5 text-xs font-semibold rounded transition ${
+              className={`min-w-[28px] h-7 px-1.5 text-xs font-semibold rounded-md transition ${
                 isCurrent
-                  ? "bg-brand-700 text-white shadow-2xs font-bold"
+                  ? "bg-blue-700 text-white shadow-2xs font-bold"
                   : "text-slate-700 hover:bg-slate-100 border border-transparent hover:border-slate-200"
               }`}
             >
@@ -114,7 +114,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage >= totalPages}
-          className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
           title="Trang tiếp"
         >
           <ChevronRight className="w-3.5 h-3.5" />
@@ -123,7 +123,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(totalPages)}
           disabled={currentPage >= totalPages}
-          className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
           title="Trang cuối"
         >
           <ChevronsRight className="w-3.5 h-3.5" />

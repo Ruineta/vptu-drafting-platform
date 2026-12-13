@@ -14,7 +14,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
-      <body className="min-h-screen bg-stone-100 text-stone-900 antialiased font-sans">
+      <body className="min-h-screen bg-slate-50 text-slate-800 antialiased font-sans">
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

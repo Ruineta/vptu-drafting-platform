@@ -290,12 +290,19 @@ class PackagingService:
             res_fb = await db.execute(q_fb)
             items = res_fb.scalars().all()
 
-            table = doc_docx.add_table(rows=1, cols=4)
+            sec_ids = list({item.section_id for item in items if item.section_id})
+            sec_titles = {}
+            if sec_ids:
+                q_st = select(DocumentSection.id, DocumentSection.title).where(DocumentSection.id.in_(sec_ids))
+                sec_titles = {row[0]: row[1] for row in (await db.execute(q_st)).all()}
+
+            table = doc_docx.add_table(rows=1, cols=5)
             hdr_cells = table.rows[0].cells
-            hdr_cells[0].text = "Đơn vị góp ý"
-            hdr_cells[1].text = "Nội dung góp ý"
-            hdr_cells[2].text = "Hình thức tiếp thu"
-            hdr_cells[3].text = "Giải trình / Nội dung chỉnh lý"
+            hdr_cells[0].text = "Đề mục"
+            hdr_cells[1].text = "Đơn vị góp ý"
+            hdr_cells[2].text = "Nội dung góp ý"
+            hdr_cells[3].text = "Hình thức tiếp thu"
+            hdr_cells[4].text = "Giải trình / Nội dung chỉnh lý"
 
             resolution_labels = {
                 "ACCEPTED": "Tiếp thu toàn bộ",
@@ -305,10 +312,16 @@ class PackagingService:
             }
             for item in items:
                 row_cells = table.add_row().cells
-                row_cells[0].text = f"{item.source_unit}\n({item.source_name})"
-                row_cells[1].text = item.content
-                row_cells[2].text = resolution_labels.get(item.resolution, "Đang xử lý")
-                row_cells[3].text = item.revised_text or item.explanation or ""
+                row_cells[0].text = sec_titles.get(item.section_id, "—")
+                row_cells[1].text = f"{item.source_unit}\n({item.source_name})"
+                row_cells[2].text = item.content
+                row_cells[3].text = resolution_labels.get(item.resolution, "Đang xử lý")
+                parts = []
+                if item.explanation and item.explanation.strip():
+                    parts.append(item.explanation.strip())
+                if item.revised_text and item.revised_text.strip() and item.revised_text.strip() != (item.explanation or "").strip():
+                    parts.append(f"Nội dung chỉnh lý: {item.revised_text.strip()}")
+                row_cells[4].text = "\n".join(parts)
 
         file_stream = io.BytesIO()
         doc_docx.save(file_stream)

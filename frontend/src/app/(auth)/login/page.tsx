@@ -76,7 +76,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
 export default function LoginPage() {
   const [username, setUsername] = useState('chudinhha');
   const [password, setPassword] = useState('Vptu@2026');
-  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
   const [kickedWarning, setKickedWarning] = useState<string | null>(null);
   const [deviceBlocked, setDeviceBlocked] = useState<string | null>(null);
@@ -270,18 +269,6 @@ export default function LoginPage() {
                 />
               </div>
 
-              <div className="flex items-center text-xs text-slate-600 pt-1">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Ghi nhớ đăng nhập</span>
-                </label>
-              </div>
-
               {kickedWarning && (
                 <div className="p-3.5 rounded-lg bg-red-50 border border-red-300 text-xs text-red-900 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-red-800">
@@ -335,7 +322,7 @@ export default function LoginPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {DEFAULT_DEMO_ACCOUNTS.map((acc) => {
+              {(demoAccounts.length > 0 ? demoAccounts : DEFAULT_DEMO_ACCOUNTS).map((acc) => {
                 const isSelected = username === acc.username;
                 const shortRole =
                   acc.username === 'chudinhha'

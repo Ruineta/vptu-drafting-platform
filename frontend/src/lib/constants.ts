@@ -6,7 +6,7 @@ export const WORKFLOW_STATE_LABELS: Record<string, string> = {
   OUTLINE_LOCKED: 'Đã phê duyệt đề cương',
   V1_DRAFTING: 'Đang soạn thảo',
   FEEDBACK_COLLECTED: 'Đang lấy ý kiến phản biện',
-  V2_REVISING: 'Tiếp thu & Hoàn thiện',
+  V2_REVISING: 'Tiếp thu, hoàn thiện',
   V2_FINALIZED: 'Đã đóng gói hồ sơ',
 };
 
@@ -98,13 +98,13 @@ export const ACTION_LABELS: Record<string, string> = {
   REQUEST_RELEASE_V1: 'Trình phát hành lấy ý kiến',
   RELEASE_V1: 'Phê duyệt phát hành lấy ý kiến',
   RETURN_V1: 'Yêu cầu hoàn thiện lại dự thảo',
-  CLOSE_FEEDBACK: 'Chốt góp ý & Hoàn thiện',
+  CLOSE_FEEDBACK: 'Chốt góp ý, hoàn thiện',
   SUBMIT_V2: 'Trình Lãnh đạo phê duyệt',
   RETURN_V2: 'Yêu cầu sửa bản hoàn thiện',
   READY_PACKAGE: 'Hoàn tất đóng gói hồ sơ',
   REQUEST_REDRAFT: 'Yêu cầu tiếp thu chỉnh sửa lại',
-  SIGN_AND_FINALIZE: 'Phê duyệt & Đóng gói hồ sơ',
-  SIGN_PACKAGE: 'Phê duyệt & Đóng gói hồ sơ',
+  SIGN_AND_FINALIZE: 'Phê duyệt, đóng gói hồ sơ',
+  SIGN_PACKAGE: 'Phê duyệt, đóng gói hồ sơ',
 };
 
 export const WORKFLOW_STEPS: Array<{ state: WorkflowState; label: string }> = [
@@ -409,7 +409,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   UPDATE_TASK: 'Cập nhật thông tin hồ sơ dự thảo',
   ADD_MEMBER: 'Bổ sung thành viên Ban soạn thảo',
   REMOVE_MEMBER: 'Điều chỉnh nhân sự Ban soạn thảo',
-  UPDATE_OUTLINE: 'Cập nhật cấu trúc khung đề cương & phân quyền',
+  UPDATE_OUTLINE: 'Cập nhật cấu trúc khung đề cương, phân quyền',
   SUBMIT_OUTLINE: 'Trình Lãnh đạo phê duyệt khung đề cương',
   APPROVE_OUTLINE: 'Phê duyệt khung đề cương dự thảo',
   RETURN_OUTLINE: 'Yêu cầu chỉnh sửa lại khung đề cương',
@@ -426,7 +426,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RESOLVE_COMMENT: 'Xác nhận đã tiếp thu xử lý ý kiến góp ý',
   GENERATE_COPILOT: 'Sử dụng Trợ lý AI phân tích & gợi ý tiếp thu',
   DECIDE_COPILOT: 'Phê duyệt phương án tiếp thu từ Trợ lý AI',
-  CLOSE_FEEDBACK: 'Kết thúc kỳ lấy ý kiến & tổng hợp bảng giải trình',
+  CLOSE_FEEDBACK: 'Kết thúc kỳ lấy ý kiến, tổng hợp bảng giải trình',
   RESOLVE_FEEDBACK: 'Cập nhật phương án tiếp thu - giải trình',
   ADJUDICATE_CONFLICT: 'Lãnh đạo cho ý kiến phân xử nội dung còn khác nhau',
   SYNC_V2: 'Đồng bộ nội dung tiếp thu vào bản dự thảo hoàn thiện',

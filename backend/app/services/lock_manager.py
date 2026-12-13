@@ -127,6 +127,14 @@ class SectionLockManager:
         }
 
     @staticmethod
+    async def release_for_sections(section_ids: list[str]):
+        if not section_ids:
+            return
+        async with lock_store._mutex:
+            for sid in section_ids:
+                lock_store._locks.pop(sid, None)
+
+    @staticmethod
     async def release_all():
         async with lock_store._mutex:
             lock_store._locks.clear()

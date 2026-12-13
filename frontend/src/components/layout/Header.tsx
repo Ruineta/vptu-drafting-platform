@@ -43,9 +43,14 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="w-8 h-8 rounded-lg bg-blue-700 flex items-center justify-center text-white font-bold text-sm shadow-xs shrink-0">
           <FileText className="w-4 h-4" />
         </div>
-        <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight tracking-wide uppercase">
-          NỀN TẢNG CỘNG TÁC SOẠN THẢO SỐ
-        </h1>
+        <div>
+          <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight tracking-wide uppercase">
+            NỀN TẢNG CỘNG TÁC SOẠN THẢO SỐ
+          </h1>
+          <p className="text-[11px] text-slate-500 leading-tight hidden sm:block">
+            Hệ thống hỗ trợ xây dựng dự thảo văn bản
+          </p>
+        </div>
       </div>
 
       {/* Cụm góc phải: Người dùng + Đăng xuất */}
@@ -57,7 +62,9 @@ export const Header: React.FC<HeaderProps> = ({
                 {user.full_name}
               </div>
               <div className="text-[11px] text-slate-500">
-                {user.department?.name || user.position_title || getSystemRoleLabel(user.system_role)}
+                {[user.position_title || getSystemRoleLabel(user.system_role), user.department?.name]
+                  .filter(Boolean)
+                  .join(' • ')}
               </div>
             </div>
             <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-xs border border-slate-200">

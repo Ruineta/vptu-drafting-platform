@@ -139,18 +139,6 @@ class TaskService:
             )
             for r in res_ref.scalars().all()
         ]
-        if not refs_data and task.assignment_ref:
-            refs_data.append(ReferenceDTO(
-                id=f"ref-{task.id[:8]}",
-                task_id=task.id,
-                ref_type="DIRECTIVE",
-                doc_number=task.assignment_ref.split()[0] if task.assignment_ref else "124-TB/TU",
-                title=f"Văn bản giao nhiệm vụ: {task.assignment_ref}",
-                issued_date=task.created_at.isoformat(),
-                effective_status="ACTIVE",
-                file_url=f"/attachments/{task.id}_van_ban_giao_viec.pdf",
-                created_at=task.created_at.isoformat()
-            ))
 
         return TaskDetailDTO(
             id=task.id,
@@ -192,26 +180,43 @@ class TaskService:
             lead_author_id = req.lead_author_id or user.id
             leader_id = req.leader_id
             if not leader_id:
-                q_ld = select(User).where(User.system_role == "LEADER").limit(1)
-                res_ld = await db.execute(q_ld)
-                default_leader = res_ld.scalar_one_or_none()
-                leader_id = default_leader.id if default_leader else user.id
-            else:
-                q_check_ld = select(User).where(User.id == leader_id)
-                res_check_ld = await db.execute(q_check_ld)
-                ld_user = res_check_ld.scalar_one_or_none()
-                if not ld_user or ld_user.system_role != "LEADER":
-                    raise ForbiddenActionError("Người phê duyệt được chọn phải là Lãnh đạo phụ trách hợp lệ")
+                q_ld = select(User).where(User.system_role == "LEADER", User.is_active == True).limit(1)
+                default_leader = (await db.execute(q_ld)).scalar_one_or_none()
+                if not default_leader:
+                    raise ForbiddenActionError("Không tìm thấy Lãnh đạo phụ trách hợp lệ trong hệ thống")
+                leader_id = default_leader.id
         else:
-            leader_id = req.leader_id or user.id
-            lead_author_id = req.lead_author_id or user.id
+            leader_id = req.leader_id or (user.id if user.system_role == "LEADER" else None)
+            lead_author_id = req.lead_author_id
+            if not leader_id:
+                q_ld = select(User).where(User.system_role == "LEADER", User.is_active == True).limit(1)
+                default_leader = (await db.execute(q_ld)).scalar_one_or_none()
+                if not default_leader:
+                    raise ForbiddenActionError("Vui lòng chọn Lãnh đạo phụ trách hợp lệ")
+                leader_id = default_leader.id
+            if not lead_author_id:
+                raise ForbiddenActionError("Vui lòng chọn Chuyên viên chủ trì cho hồ sơ dự thảo")
+
+        # Xác thực Lãnh đạo phụ trách và Chuyên viên chủ trì, cấm tự phê duyệt (leader_id == lead_author_id)
+        q_check_ld = select(User).where(User.id == leader_id, User.is_active == True)
+        ld_user = (await db.execute(q_check_ld)).scalar_one_or_none()
+        if not ld_user or ld_user.system_role != "LEADER":
+            raise ForbiddenActionError("Người phê duyệt được chọn phải là Lãnh đạo phụ trách hợp lệ")
+
+        q_check_la = select(User).where(User.id == lead_author_id, User.is_active == True)
+        la_user = (await db.execute(q_check_la)).scalar_one_or_none()
+        if not la_user or la_user.system_role == "ADMIN":
+            raise ForbiddenActionError("Chuyên viên chủ trì được chọn không hợp lệ")
+
+        if leader_id == lead_author_id:
+            raise ForbiddenActionError("Lãnh đạo phê duyệt và Chuyên viên chủ trì không được là cùng một người")
 
         deadline_dt = None
         if req.deadline:
             try:
                 deadline_dt = datetime.fromisoformat(req.deadline.replace('Z', '+00:00'))
             except Exception:
-                deadline_dt = None
+                raise ForbiddenActionError("Thời hạn hoàn thành không đúng định dạng ngày/giờ hợp lệ")
 
         doc_type_codes = {
             "KE_HOACH": "KH",
@@ -223,10 +228,13 @@ class TaskService:
             "TO_TRINH": "TTR",
             "BAO_CAO": "BC",
             "THONG_BAO": "TB",
-            "THONG_TRI": "TT",
-            "QUYET_DINH": "QD",
             "KET_LUAN": "KL",
+            "QUYET_DINH": "QD",
+            "CONG_VAN": "CV",
+            "THONG_TRI": "TT",
         }
+        if req.document_type not in doc_type_codes:
+            raise ForbiddenActionError("Loại văn bản không hợp lệ")
         short_doc_code = doc_type_codes.get((req.document_type or "").upper(), "VB")
         new_task_id = f"task-{uuid.uuid4().hex[:8]}"
         task_code = f"NV-{datetime.utcnow().year}-{short_doc_code}-{uuid.uuid4().hex[:4].upper()}"

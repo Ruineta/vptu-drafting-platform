@@ -63,12 +63,12 @@ class ReferenceService:
         ref = ReferenceDocument(
             id=f"ref-{uuid.uuid4().hex[:6]}",
             task_id=task_id,
-            ref_type=req.ref_type,
-            doc_number=req.doc_number,
+            ref_type=req.ref_type or "DIRECTIVE",
+            doc_number=req.doc_number or "Tài liệu liên quan",
             title=req.title,
             issued_date=issued_dt,
             effective_status=req.effective_status,
-            file_url=req.file_url or "",
+            file_url=req.file_url or (f"/attachments/{req.file_name}" if req.file_name else ""),
             created_at=datetime.utcnow()
         )
         db.add(ref)
@@ -116,5 +116,15 @@ class ReferenceService:
             raise NotFoundError("Không tìm thấy tài liệu liên quan")
 
         await db.delete(ref)
+        await AuditLogger.log(
+            db=db,
+            user_id=user.id,
+            user_name=user.full_name,
+            action="DELETE_REFERENCE",
+            entity="ReferenceDocument",
+            entity_id=ref_id,
+            task_id=task_id,
+            detail={"title": ref.title, "doc_number": ref.doc_number}
+        )
         await db.flush()
         return True

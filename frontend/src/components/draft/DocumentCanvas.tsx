@@ -113,6 +113,7 @@ interface SectionBoxItemProps {
   sec: SectionDTO;
   kind: 'DU_THAO' | 'TO_TRINH';
   leadAuthorName: string;
+  isDocFrozen: boolean;
   isFocusedThis: boolean;
   yjsReady: boolean;
   secComments: CommentDTO[];
@@ -138,6 +139,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
   sec,
   kind,
   leadAuthorName,
+  isDocFrozen,
   isFocusedThis,
   yjsReady,
   secComments,
@@ -156,7 +158,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
   livePeers = EMPTY_PEERS,
   onCursorChange,
 }: SectionBoxItemProps) {
-  const canEditThis = sec.can_edit;
+  const canEditThis = sec.can_edit && !isDocFrozen;
   const isPreamble = isPreambleSection(sec);
   const useLiveEditor = canEditThis && yjsReady;
   const staticHtml = useMemo(
@@ -1024,12 +1026,20 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   ? activeCommentId
                   : null;
 
+              const isDocFrozen = Boolean(
+                task.workflow_state === 'V2_FINALIZED' ||
+                  task.pending_gate !== 'NONE' ||
+                  task.documents?.find((d) => d.id === sec.document_id)?.is_frozen
+              );
+              const canEditSec = sec.can_edit && !isDocFrozen;
+
               return (
                 <SectionBoxItem
                   key={sec.id}
                   sec={sec}
                   kind={kind}
                   leadAuthorName={task.lead_author.full_name}
+                  isDocFrozen={isDocFrozen}
                   isFocusedThis={isEditingThis}
                   yjsReady={yjsReady}
                   secComments={secComments}
@@ -1042,8 +1052,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   onSectionEditorMount={handleSectionEditorMount}
                   onResolveConflict={onResolveConflict}
                   onApplyPendingUpdate={onApplyPendingUpdate}
-                  ydoc={sec.can_edit && yjsReady ? getYdocForSection(sec.id, sec.version_no ?? 1) : null}
-                  shouldSeedYdoc={sec.can_edit && yjsReady ? shouldSeedSection(sec.id) : false}
+                  ydoc={canEditSec && yjsReady ? getYdocForSection(sec.id, sec.version_no ?? 1) : null}
+                  shouldSeedYdoc={canEditSec && yjsReady ? shouldSeedSection(sec.id) : false}
                   runWithoutBroadcast={runWithoutBroadcast}
                   livePeers={livePeersBySection[sec.id] || EMPTY_PEERS}
                   onCursorChange={onCursorChange}

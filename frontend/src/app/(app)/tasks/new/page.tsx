@@ -33,7 +33,7 @@ const DOCUMENT_TYPES = [
 
 export default function NewTaskPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, hasScope } = useAuth();
 
   const [title, setTitle] = useState('');
   const [documentType, setDocumentType] = useState(DOCUMENT_TYPES[0].code);
@@ -45,7 +45,6 @@ export default function NewTaskPage() {
 
   const [leaders, setLeaders] = useState<UserDTO[]>([]);
   const [staffUsers, setStaffUsers] = useState<UserDTO[]>([]);
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
@@ -53,9 +52,19 @@ export default function NewTaskPage() {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    const allowedExt = /\.(pdf|doc|docx)$/i;
+    const maxSize = 20 * 1024 * 1024;
     const newItems: AttachedFileItem[] = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
+      if (!allowedExt.test(f.name)) {
+        setError(`Tệp "${f.name}" không đúng định dạng cho phép (.pdf, .doc, .docx)`);
+        continue;
+      }
+      if (f.size > maxSize) {
+        setError(`Tệp "${f.name}" vượt quá dung lượng tối đa 20MB`);
+        continue;
+      }
       if (!attachedFiles.some((item) => item.name === f.name)) {
         newItems.push({
           id: `file-${Date.now()}-${i}`,
@@ -89,14 +98,12 @@ export default function NewTaskPage() {
           setLeadAuthorId(staffList[0].id);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setError('Không thể tải danh sách Lãnh đạo và Chuyên viên. Vui lòng tải lại trang.');
+      });
   }, [user]);
 
-  const isExternalDept = user?.department?.code === 'SO_TAI_CHINH';
-  const hasCreatePermission =
-    (user?.system_role === 'STAFF' && !isExternalDept) ||
-    user?.system_role === 'LEADER' ||
-    user?.system_role === 'ADMIN';
+  const hasCreatePermission = hasScope('task:create');
 
   if (!hasCreatePermission) {
     return (
@@ -127,6 +134,18 @@ export default function NewTaskPage() {
       setError('Vui lòng chọn Lãnh đạo phụ trách giao nhiệm vụ');
       return;
     }
+    const resolvedLeadAuthorId = user?.system_role === 'STAFF' ? user.id : leadAuthorId;
+    if (!resolvedLeadAuthorId) {
+      setError('Vui lòng chọn Chuyên viên chủ trì');
+      return;
+    }
+    if (deadline) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if (deadline < todayStr) {
+        setError('Thời hạn hoàn thành không được nhỏ hơn ngày hiện tại');
+        return;
+      }
+    }
 
     try {
       setLoading(true);
@@ -138,7 +157,6 @@ export default function NewTaskPage() {
         file_url: `/attachments/${f.name}`,
       }));
 
-      const resolvedLeadAuthorId = user?.system_role === 'STAFF' ? user.id : leadAuthorId;
       const newTask = await tasksApi.create({
         title: title.trim(),
         document_type: documentType,

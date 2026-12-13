@@ -34,11 +34,13 @@ export default function AdminPage() {
   const [departments, setDepartments] = useState<DepartmentDTO[]>([]);
   const [logs, setLogs] = useState<TimelineItemDTO[]>([]);
   const [loading, setLoading] = useState(false);
+  const [adminError, setAdminError] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
 
   // Form create user
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [newUsername, setNewUsername] = useState('');
-  const [newPassword, setNewPassword] = useState('Vptu@2026');
+  const [newPassword, setNewPassword] = useState('');
   const [newFullName, setNewFullName] = useState('');
   const [newPosition, setNewPosition] = useState('Chuyên viên');
   const [newRole, setNewRole] = useState<'STAFF' | 'LEADER' | 'ADMIN'>('STAFF');
@@ -46,6 +48,7 @@ export default function AdminPage() {
 
   const loadData = async () => {
     setLoading(true);
+    setAdminError('');
     try {
       if (activeTab === 'users' || activeTab === 'depts') {
         const [u, d] = await Promise.all([adminApi.listUsers(), adminApi.listDepartments()]);
@@ -57,15 +60,16 @@ export default function AdminPage() {
         setLogs(a);
       }
     } catch (err: any) {
-      console.error(err);
+      setAdminError(err.message || 'Không thể tải dữ liệu quản trị');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (user?.system_role !== 'ADMIN') return;
     loadData();
-  }, [activeTab]);
+  }, [activeTab, user?.system_role]);
 
   if (user?.system_role !== 'ADMIN') {
     return (
@@ -83,21 +87,40 @@ export default function AdminPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newPassword || newPassword.length < 6) {
+      setAdminError('Mật khẩu khởi tạo phải có ít nhất 6 ký tự');
+      return;
+    }
     try {
+      setCreatingUser(true);
+      setAdminError('');
       await adminApi.createUser({
-        username: newUsername,
+        username: newUsername.trim(),
         password: newPassword,
-        full_name: newFullName,
-        position_title: newPosition,
+        full_name: newFullName.trim(),
+        position_title: newPosition.trim(),
         system_role: newRole,
         department_id: newDeptId,
       });
       setShowCreateUser(false);
       setNewUsername('');
+      setNewPassword('');
       setNewFullName('');
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Lỗi tạo người dùng');
+      setAdminError(err.message || 'Lỗi tạo người dùng');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleToggleUserActive = async (targetUser: UserDTO) => {
+    try {
+      setAdminError('');
+      await adminApi.patchUser(targetUser.id, { is_active: !targetUser.is_active });
+      await loadData();
+    } catch (err: any) {
+      setAdminError(err.message || 'Không thể cập nhật trạng thái tài khoản');
     }
   };
 
@@ -107,6 +130,19 @@ export default function AdminPage() {
         <Settings className="w-6 h-6 text-blue-700" />
         Quản trị hệ thống
       </h1>
+
+      {adminError && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between gap-2">
+          <span>{adminError}</span>
+          <button
+            type="button"
+            onClick={() => setAdminError('')}
+            className="text-xs font-semibold text-red-800 hover:underline cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex space-x-2 border-b border-slate-200">
@@ -168,27 +204,53 @@ export default function AdminPage() {
                   <th className="py-3 px-3 text-left">Đơn vị</th>
                   <th className="py-3 px-3 text-center w-44">Vai trò</th>
                   <th className="py-3 px-3 text-center w-28">Trạng thái</th>
+                  <th className="py-3 px-3 text-center w-24">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-3 text-left font-mono font-bold text-blue-700">{u.username}</td>
-                    <td className="py-3 px-3 text-left font-semibold text-slate-900">{u.full_name}</td>
-                    <td className="py-3 px-3 text-left text-slate-600">{u.position_title}</td>
-                    <td className="py-3 px-3 text-left text-slate-700">{u.department.name}</td>
-                    <td className="py-3 px-3 text-center">
-                      <span className="inline-block font-semibold text-xs text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200/80">
-                        {getSystemRoleLabel(u.system_role)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <span className={clsx('text-xs font-semibold px-2.5 py-0.5 rounded-md inline-block border', u.is_active ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-red-50 text-red-800 border-red-200')}>
-                        {u.is_active ? 'Hoạt động' : 'Khóa'}
-                      </span>
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      Đang tải danh sách tài khoản...
                     </td>
                   </tr>
-                ))}
+                ) : users.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      Chưa có tài khoản cán bộ nào.
+                    </td>
+                  </tr>
+                ) : (
+                  users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 px-3 text-left font-mono font-bold text-blue-700">{u.username}</td>
+                      <td className="py-3 px-3 text-left font-semibold text-slate-900">{u.full_name}</td>
+                      <td className="py-3 px-3 text-left text-slate-600">{u.position_title}</td>
+                      <td className="py-3 px-3 text-left text-slate-700">{u.department.name}</td>
+                      <td className="py-3 px-3 text-center">
+                        <span className="inline-block font-semibold text-xs text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-200/80">
+                          {getSystemRoleLabel(u.system_role)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <span className={clsx('text-xs font-semibold px-2.5 py-0.5 rounded-md inline-block border', u.is_active ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-red-50 text-red-800 border-red-200')}>
+                          {u.is_active ? 'Hoạt động' : 'Khóa'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {u.id !== user.id && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleUserActive(u)}
+                            className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                          >
+                            {u.is_active ? 'Khóa' : 'Mở khóa'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -356,6 +418,19 @@ export default function AdminPage() {
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mật khẩu khởi tạo</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="Tối thiểu 6 ký tự"
+                  className="w-full px-2.5 py-1.5 border rounded border-slate-300"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">Họ và tên</label>
                 <input
                   type="text"
@@ -410,7 +485,7 @@ export default function AdminPage() {
                 <Button type="button" variant="outline" size="sm" onClick={() => setShowCreateUser(false)}>
                   Hủy
                 </Button>
-                <Button type="submit" variant="primary" size="sm">
+                <Button type="submit" variant="primary" size="sm" loading={creatingUser}>
                   Lưu tài khoản
                 </Button>
               </div>

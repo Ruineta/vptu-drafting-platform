@@ -11,7 +11,7 @@ from backend.app.schemas.schemas import (
 )
 from backend.app.services.permission_service import PermissionService
 from backend.app.services.audit_logger import AuditLogger
-from backend.app.core.errors import NotFoundError, ForbiddenActionError
+from backend.app.core.errors import NotFoundError, ForbiddenActionError, ValidationError
 
 class FeedbackService:
     @staticmethod
@@ -110,17 +110,28 @@ class FeedbackService:
         db: AsyncSession,
         item_id: str,
         req: FeedbackUpdateRequest,
-        user: User
+        user: User,
+        task_id: Optional[str] = None
     ) -> FeedbackItemDTO:
         q_fb = select(FeedbackItem).where(FeedbackItem.id == item_id)
         res_fb = await db.execute(q_fb)
         item = res_fb.scalar_one_or_none()
         if not item:
             raise NotFoundError("Không tìm thấy mục trong bảng tiếp thu")
+        if task_id is not None and item.task_id != task_id:
+            raise NotFoundError("Mục tiếp thu không thuộc hồ sơ dự thảo này")
+
+        if req.resolution not in ("PENDING", "ACCEPTED", "PARTIAL", "EXPLAINED"):
+            raise ValidationError("Phân loại tiếp thu - giải trình không hợp lệ")
 
         q_t = select(Task).where(Task.id == item.task_id)
         res_t = await db.execute(q_t)
         task = res_t.scalar_one_or_none()
+        if not task:
+            raise NotFoundError("Không tìm thấy hồ sơ dự thảo")
+
+        if task.workflow_state not in ("FEEDBACK_COLLECTED", "V2_REVISING") or task.pending_gate != "NONE":
+            raise ForbiddenActionError("Chỉ được cập nhật bảng tiếp thu - giải trình trong giai đoạn lấy ý kiến hoặc hoàn thiện khi hồ sơ không bị khóa duyệt")
 
         allowed = await PermissionService.get_allowed_actions(db, task, user)
         can_resolve_sec = await PermissionService.can_resolve_section_comment(db, task, item.section_id, user)

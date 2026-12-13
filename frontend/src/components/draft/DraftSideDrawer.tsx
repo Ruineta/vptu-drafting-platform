@@ -322,18 +322,20 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                 <p className="text-xs font-bold text-slate-800 uppercase tracking-wide">
                   Tài liệu liên quan đính kèm ({task.references && task.references.length > 0 ? task.references.length : task.assignment_ref ? 1 : 0})
                 </p>
-                <label className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100/80 rounded-md border border-blue-200 cursor-pointer transition shadow-2xs">
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{uploadingRef ? 'Đang thêm...' : 'Đính kèm thêm'}</span>
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    accept=".pdf,.doc,.docx"
-                    disabled={uploadingRef}
-                    onChange={handleAddAttachment}
-                  />
-                </label>
+                {task.allowed_actions.includes('MANAGE_REFERENCES') && task.workflow_state !== 'V2_FINALIZED' && task.pending_gate === 'NONE' && (
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100/80 rounded-md border border-blue-200 cursor-pointer transition shadow-2xs">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{uploadingRef ? 'Đang thêm...' : 'Đính kèm thêm'}</span>
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      accept=".pdf,.doc,.docx"
+                      disabled={uploadingRef}
+                      onChange={handleAddAttachment}
+                    />
+                  </label>
+                )}
               </div>
 
               {/* Danh sách tệp đính kèm */}
@@ -353,7 +355,10 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                             {r.title}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Số: {r.doc_number || 'Tài liệu liên quan'} • {r.created_at || 'Mới cập nhật'}
+                            Số: {r.doc_number || 'Tài liệu liên quan'} •{' '}
+                            {r.created_at && !Number.isNaN(Date.parse(r.created_at))
+                              ? new Date(r.created_at).toLocaleDateString('vi-VN')
+                              : 'Mới cập nhật'}
                           </p>
                         </div>
                       </div>
@@ -376,14 +381,16 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                           <Eye className="w-3.5 h-3.5" />
                           <span>Mở xem</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAttachment(r.id)}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition"
-                          title="Xóa tài liệu này"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {task.allowed_actions.includes('MANAGE_REFERENCES') && task.workflow_state !== 'V2_FINALIZED' && task.pending_gate === 'NONE' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAttachment(r.id)}
+                            className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition cursor-pointer"
+                            title="Xóa tài liệu này"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))
@@ -534,10 +541,12 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                 comments.map((c) => {
                   const isResolved = c.status === 'RESOLVED';
                   const isSelected = activeCommentId === c.id;
+                  const isResolveStageOpen =
+                    (task.workflow_state === 'FEEDBACK_COLLECTED' || task.workflow_state === 'V2_REVISING') &&
+                    task.pending_gate === 'NONE';
                   const canUserResolve =
-                    Boolean(c.can_resolve) ||
-                    task.my_task_role === 'LEAD_AUTHOR' ||
-                    task.my_task_role === 'LEADER';
+                    isResolveStageOpen &&
+                    (Boolean(c.can_resolve) || task.my_task_role === 'LEAD_AUTHOR');
                   const isResolvingThis = resolvingCommentId === c.id;
                   const currentReplyDraft = replyTexts[c.id] || '';
 

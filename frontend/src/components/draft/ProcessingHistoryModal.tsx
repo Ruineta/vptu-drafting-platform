@@ -95,7 +95,7 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
 
         versionItems.push({
           versionNo: r.version_no,
-          editorName: r.edited_by?.full_name || 'Chu Đình Hà',
+          editorName: r.edited_by?.full_name || task.lead_author.full_name,
           editorRole: 'Cán bộ biên soạn',
           dateStr: formatDateDot(r.created_at),
           timeStr: formatTimeHM(r.created_at),
@@ -107,28 +107,17 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
         });
       }
     } else {
-      // Nếu chưa có revision nào trong DB (mới khởi tạo)
+      // Mới khởi tạo, chưa có phiên bản lưu trước đó trong DB
       versionItems.push({
-        versionNo: activeSec.version_no || 2,
+        versionNo: activeSec.version_no || 1,
         editorName:
           activeSec.assignee?.full_name || user?.full_name || task.lead_author.full_name,
         editorRole: activeSec.assignee ? 'Cán bộ biên soạn' : 'Chuyên viên chủ trì',
-        dateStr: formatDateDot(activeSec.updated_at),
-        timeStr: formatTimeHM(activeSec.updated_at),
+        dateStr: formatDateDot(activeSec.updated_at || task.created_at),
+        timeStr: formatTimeHM(activeSec.updated_at || task.created_at),
         contentHtml: currentContent,
-        prevContent: `<p><strong>Khung đề cương đã phê duyệt của ${activeSec.title}:</strong> Tiếp tục hoàn thiện căn cứ pháp lý, chỉ tiêu và giải pháp chi tiết.</p>`,
-        isLatest: true,
-      });
-
-      versionItems.push({
-        versionNo: 1,
-        editorName: task.lead_author.full_name,
-        editorRole: 'Chuyên viên chủ trì',
-        dateStr: formatDateDot(task.created_at),
-        timeStr: '08:00',
-        contentHtml: `<p><strong>Khung đề cương đã phê duyệt của ${activeSec.title}:</strong> Tiếp tục hoàn thiện căn cứ pháp lý, chỉ tiêu và giải pháp chi tiết.</p>`,
         prevContent: '',
-        isLatest: false,
+        isLatest: true,
       });
     }
   }
@@ -256,7 +245,11 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
                               </span>
                             </div>
 
-                            {!isInitial && (
+                            {isInitial ? (
+                              <span className="text-[11px] font-medium text-slate-400 shrink-0">
+                                Bản ban đầu
+                              </span>
+                            ) : (
                               <button
                                 type="button"
                                 onClick={() =>

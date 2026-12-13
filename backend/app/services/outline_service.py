@@ -4,7 +4,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.models.entities import (
-    Task, TaskMember, User, Document, DocumentSection, SectionPermission
+    Task, TaskMember, User, Document, DocumentSection, SectionPermission, Comment, FeedbackItem
 )
 from backend.app.schemas.schemas import (
     OutlineDTO, OutlineSectionDTO, SectionPermSettingDTO,
@@ -13,7 +13,7 @@ from backend.app.schemas.schemas import (
 from backend.app.services.permission_service import PermissionService
 from backend.app.services.audit_logger import AuditLogger
 from backend.app.core.token_store import token_store
-from backend.app.core.errors import NotFoundError, ForbiddenActionError
+from backend.app.core.errors import NotFoundError, ForbiddenActionError, ValidationError
 
 class OutlineService:
     @staticmethod
@@ -210,9 +210,15 @@ class OutlineService:
                             added_at=datetime.utcnow()
                         ))
 
-            # Xóa các section bị loại bỏ khỏi cấu trúc
+            # Xóa các section bị loại bỏ khỏi cấu trúc (chặn nếu đề mục đã phát sinh góp ý/tiếp thu)
             for sid, s in existing_sections.items():
                 if sid not in seen_ids:
+                    has_cmt = (await db.execute(select(Comment.id).where(Comment.section_id == sid).limit(1))).scalar_one_or_none()
+                    has_fb = (await db.execute(select(FeedbackItem.id).where(FeedbackItem.section_id == sid).limit(1))).scalar_one_or_none()
+                    if has_cmt or has_fb:
+                        raise ForbiddenActionError(
+                            f"Không thể xóa đề mục '{s.title}' vì đã có ý kiến góp ý hoặc mục trong Bảng tiếp thu - giải trình"
+                        )
                     await db.delete(s)
 
             await token_store.bump_task_authz_version(task.id)
@@ -246,6 +252,29 @@ class OutlineService:
         allowed_actions = await PermissionService.get_allowed_actions(db, task, user)
         if "EDIT_OUTLINE" not in allowed_actions and "MANAGE_MEMBERS" not in allowed_actions:
             raise ForbiddenActionError("Bạn không có quyền phân quyền đề mục")
+
+        # Xác thực toàn bộ section_id thuộc về hồ sơ task_id để chống IDOR chéo hồ sơ
+        q_valid_secs = (
+            select(DocumentSection.id)
+            .join(Document, DocumentSection.document_id == Document.id)
+            .where(Document.task_id == task.id)
+        )
+        valid_section_ids = set((await db.execute(q_valid_secs)).scalars().all())
+        allowed_perms = {"VIEW", "COMMENT", "EDIT"}
+
+        req_user_ids = {p.user_id for p in perm_list}
+        valid_user_ids: set[str] = set()
+        if req_user_ids:
+            q_valid_users = select(User.id).where(User.id.in_(req_user_ids), User.is_active == True)
+            valid_user_ids = set((await db.execute(q_valid_users)).scalars().all())
+
+        for p in perm_list:
+            if p.section_id not in valid_section_ids:
+                raise ForbiddenActionError("Đề mục không thuộc hồ sơ dự thảo này")
+            if p.permission not in allowed_perms:
+                raise ValidationError("Quyền đề mục không hợp lệ (chỉ chấp nhận VIEW, COMMENT, EDIT)")
+            if p.user_id not in valid_user_ids:
+                raise NotFoundError("Không tìm thấy cán bộ hợp lệ để phân quyền")
 
         affected_users = set()
         for p in perm_list:

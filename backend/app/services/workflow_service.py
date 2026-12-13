@@ -7,8 +7,8 @@ from typing import Dict, Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from backend.app.models.entities import (
-    Task, TaskMember, Document, DocumentSection, SectionPermission,
-    Comment, FeedbackItem, DossierPackage, User
+    Task, TaskMember, Document, DocumentSection, SectionPermission, SectionRevision,
+    Comment, FeedbackItem, DossierPackage, ReferenceDocument, User
 )
 from backend.app.core.errors import GuardFailedError, InvalidTransitionError, ForbiddenActionError
 from backend.app.services.audit_logger import AuditLogger
@@ -218,16 +218,21 @@ class WorkflowService:
                     failed.append(f"Đề mục '{s.title}' chưa được phân công cán bộ biên soạn")
 
         elif action == "SUBMIT_V1":
-            # Guard: Mọi đề mục DU_THAO có nội dung; không còn khóa mềm
+            # Guard: Có ít nhất 1 đề mục và mọi đề mục DU_THAO đều có nội dung thực (loại bỏ thẻ HTML rỗng)
             q = select(Document).where(Document.task_id == task.id, Document.kind == "DU_THAO", Document.version == "V1")
             res = await db.execute(q)
             doc = res.scalar_one_or_none()
-            if doc:
+            if not doc:
+                failed.append("Chưa khởi tạo dự thảo văn bản để trình phát hành lấy ý kiến")
+            else:
                 q_sec = select(DocumentSection).where(DocumentSection.document_id == doc.id)
                 res_sec = await db.execute(q_sec)
                 sections = res_sec.scalars().all()
+                if not sections:
+                    failed.append("Dự thảo chưa có đề mục nào để trình phát hành lấy ý kiến")
                 for s in sections:
-                    if not s.content_html or len(s.content_html.strip()) < 10:
+                    plain_text = re.sub(r"<[^>]+>", "", s.content_html or "").replace("&nbsp;", " ").strip()
+                    if len(plain_text) < 5:
                         failed.append(f"Đề mục '{s.title}' chưa hoàn thiện nội dung soạn thảo")
 
         elif action == "RELEASE_V1":
@@ -236,8 +241,18 @@ class WorkflowService:
             deadline = p.get("feedback_deadline")
             if not reviewer_ids or len(reviewer_ids) == 0:
                 failed.append("Phải chọn ít nhất một thành viên/đơn vị để lấy ý kiến phản biện")
+            else:
+                q_revs = select(User).where(User.id.in_(reviewer_ids), User.is_active == True)
+                valid_revs = {u.id for u in (await db.execute(q_revs)).scalars().all()}
+                invalid_revs = [rid for rid in reviewer_ids if rid not in valid_revs]
+                if invalid_revs:
+                    failed.append("Danh sách người góp ý chứa tài khoản không tồn tại hoặc đã bị khóa")
+                if task.leader_id in reviewer_ids or task.lead_author_id in reviewer_ids:
+                    failed.append("Không thể chọn Lãnh đạo phê duyệt hoặc Chuyên viên chủ trì làm người góp ý phản biện")
             if not deadline:
                 failed.append("Bắt buộc phải ấn định thời hạn thu nhận ý kiến đóng góp")
+            elif WorkflowService._parse_deadline(str(deadline)) is None:
+                failed.append("Thời hạn thu nhận ý kiến đóng góp không đúng định dạng ngày/giờ hợp lệ")
 
         elif action == "SUBMIT_V2":
             # Guard Phase cuối: Mọi góp ý trong Bảng tiếp thu - giải trình phải đã được tiếp thu hoặc giải trình trước khi trình Lãnh đạo
@@ -289,7 +304,8 @@ class WorkflowService:
                     await db.flush()
 
         elif action == "SUBMIT_V1":
-            await SectionLockManager.release_all()
+            q_sids = select(DocumentSection.id).join(Document, DocumentSection.document_id == Document.id).where(Document.task_id == task.id)
+            await SectionLockManager.release_for_sections(list((await db.execute(q_sids)).scalars().all()))
 
         elif action == "RELEASE_V1":
             # Mở khóa sau khi duyệt phát hành để vừa sửa vừa góp ý phản biện
@@ -321,21 +337,25 @@ class WorkflowService:
             await WorkflowService._clone_v1_to_v2_if_needed(db, task, user)
             await WorkflowService._sync_missing_feedback_items(db, task.id)
             if action == "SUBMIT_V2":
-                await SectionLockManager.release_all()
+                q_sids = select(DocumentSection.id).join(Document, DocumentSection.document_id == Document.id).where(Document.task_id == task.id)
+                await SectionLockManager.release_for_sections(list((await db.execute(q_sids)).scalars().all()))
 
         elif action == "REQUEST_REDRAFT":
-            # Mở băng V1, xóa hạn lấy ý kiến cũ và trả liên kết Comment/FeedbackItem về V1
+            # Mở băng V1, đóng băng V2 cũ (nếu có), xóa hạn lấy ý kiến cũ và trả liên kết Comment/FeedbackItem về V1
             task.feedback_deadline = None
-            q_v1 = select(Document).where(Document.task_id == task.id, Document.version == "V1")
-            v1_docs = (await db.execute(q_v1)).scalars().all()
-            for d in v1_docs:
-                d.is_frozen = False
+            q_all = select(Document).where(Document.task_id == task.id)
+            for d in (await db.execute(q_all)).scalars().all():
+                if d.version == "V1":
+                    d.is_frozen = False
+                elif d.version == "V2":
+                    d.is_frozen = True
             await WorkflowService._relink_feedback_to_version(db, task.id, target_version="V1")
 
         elif action == "SIGN_PACKAGE":
             # Đóng băng toàn bộ tài liệu (V1 & V2, Dự thảo & Tờ trình) khi đã phê duyệt đóng gói
-            q_all_docs = select(Document).where(Document.task_id == task.id)
-            for d in (await db.execute(q_all_docs)).scalars().all():
+            q_all_docs = select(Document).where(Document.task_id == task.id).order_by(Document.kind, Document.version)
+            all_docs = (await db.execute(q_all_docs)).scalars().all()
+            for d in all_docs:
                 d.is_frozen = True
 
             items_list = [
@@ -347,8 +367,40 @@ class WorkflowService:
                 {"code": "BANG_GIAI_TRINH", "title": "Bảng tổng hợp tiếp thu - giải trình", "signed": True},
                 {"code": "TAI_LIEU_LIEN_QUAN", "title": "Danh mục tài liệu liên quan", "signed": True}
             ])
-            raw_hash_data = f"{task.id}-{user.id}-{datetime.utcnow().isoformat()}"
-            checksum = hashlib.sha256(raw_hash_data.encode('utf-8')).hexdigest()
+
+            # Băm SHA-256 trên toàn bộ nội dung thực tế của bộ hồ sơ (dự thảo V2, tờ trình, bảng tiếp thu, tài liệu căn cứ)
+            v2_doc_ids = [d.id for d in all_docs if d.version == "V2"]
+            sec_payload = []
+            if v2_doc_ids:
+                q_v2_secs = (
+                    select(DocumentSection)
+                    .where(DocumentSection.document_id.in_(v2_doc_ids))
+                    .order_by(DocumentSection.document_id, DocumentSection.order_index)
+                )
+                for s in (await db.execute(q_v2_secs)).scalars().all():
+                    sec_payload.append({"code": s.code, "title": s.title, "html": s.content_html or "", "v": s.version_no})
+            q_fbs = select(FeedbackItem).where(FeedbackItem.task_id == task.id).order_by(FeedbackItem.id)
+            fb_payload = [
+                {"id": f.id, "res": f.resolution, "exp": f.explanation or "", "rev": f.revised_text or ""}
+                for f in (await db.execute(q_fbs)).scalars().all()
+            ]
+            q_refs = select(ReferenceDocument).where(ReferenceDocument.task_id == task.id).order_by(ReferenceDocument.id)
+            ref_payload = [
+                {"id": r.id, "title": r.title, "num": r.doc_number or ""}
+                for r in (await db.execute(q_refs)).scalars().all()
+            ]
+            canonical = json.dumps(
+                {
+                    "task_id": task.id,
+                    "signed_by": user.id,
+                    "sections": sec_payload,
+                    "feedbacks": fb_payload,
+                    "references": ref_payload,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+            checksum = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
             pkg = DossierPackage(
                 id=f"pkg-{uuid.uuid4().hex[:6]}",
@@ -432,6 +484,16 @@ class WorkflowService:
                         vs.order_index = s.order_index
                         vs.assignee_user_id = s.assignee_user_id
                         if vs.content_html != s.content_html:
+                            # Lưu lại mốc lịch sử trước khi ghi đè từ V1 vòng 2
+                            db.add(SectionRevision(
+                                id=f"rev-{uuid.uuid4().hex[:6]}",
+                                section_id=vs.id,
+                                version_no=vs.version_no,
+                                content_html=vs.content_html,
+                                yjs_state=vs.yjs_state,
+                                edited_by=vs.updated_by or user.id,
+                                created_at=datetime.utcnow()
+                            ))
                             vs.content_html = s.content_html
                             vs.yjs_state = s.yjs_state
                             vs.version_no += 1
@@ -457,12 +519,37 @@ class WorkflowService:
                         await db.flush()
                         target_sec_id = new_sec.id
 
+                    # Đồng bộ lại SectionPermission từ V1 sang V2
+                    q_v1_perms = select(SectionPermission).where(SectionPermission.section_id == s.id)
+                    v1_perms = (await db.execute(q_v1_perms)).scalars().all()
+                    q_v2_perms = select(SectionPermission).where(SectionPermission.section_id == target_sec_id)
+                    v2_perms_by_user = {p.user_id: p for p in (await db.execute(q_v2_perms)).scalars().all()}
+                    for p in v1_perms:
+                        if p.user_id in v2_perms_by_user:
+                            v2_perms_by_user[p.user_id].permission = p.permission
+                        else:
+                            db.add(SectionPermission(
+                                section_id=target_sec_id,
+                                user_id=p.user_id,
+                                permission=p.permission,
+                                granted_by=p.granted_by,
+                                granted_at=datetime.utcnow()
+                            ))
+
                     q_cmts = select(Comment).where(Comment.section_id == s.id)
                     for cmt in (await db.execute(q_cmts)).scalars().all():
                         cmt.section_id = target_sec_id
                     q_fbs = select(FeedbackItem).where(FeedbackItem.section_id == s.id)
                     for fb in (await db.execute(q_fbs)).scalars().all():
                         fb.section_id = target_sec_id
+
+                # Dọn các đề mục V2 dư thừa đã bị gỡ ở V1 (nếu không còn Comment/FeedbackItem)
+                for stale_code, stale_sec in v2_secs_by_code.items():
+                    if stale_code not in seen_v2_codes:
+                        has_cmt = (await db.execute(select(Comment.id).where(Comment.section_id == stale_sec.id).limit(1))).scalar_one_or_none()
+                        has_fb = (await db.execute(select(FeedbackItem.id).where(FeedbackItem.section_id == stale_sec.id).limit(1))).scalar_one_or_none()
+                        if not has_cmt and not has_fb:
+                            await db.delete(stale_sec)
                 continue
 
             v2_doc = Document(

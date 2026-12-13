@@ -57,7 +57,7 @@ async def list_archive_tasks_direct(
     q: Optional[str] = None,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scopes("archive:read")),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -174,28 +174,3 @@ async def remove_task_member(
     UC03, SC06: Loại bỏ thành viên khỏi hồ sơ
     """
     return await OutlineService.remove_member(db, task_id, user_id, current_user)
-
-@router.post("/{task_id}/references", response_model=ReferenceDTO)
-async def add_task_reference(
-    task_id: str,
-    req: ReferenceCreateInput,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Đính kèm bổ sung tài liệu liên quan vào hồ sơ dự thảo
-    """
-    return await TaskService.add_reference(db, task_id, req, current_user)
-
-@router.delete("/{task_id}/references/{ref_id}")
-async def delete_task_reference(
-    task_id: str,
-    ref_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Xóa tệp tài liệu liên quan khỏi hồ sơ
-    """
-    await TaskService.delete_reference(db, task_id, ref_id, current_user)
-    return {"ok": True, "message": "Đã xóa tệp tài liệu liên quan"}

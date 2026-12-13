@@ -4,14 +4,14 @@ from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.models.entities import (
-    Comment, DocumentSection, Task, User, FeedbackItem
+    Comment, Document, DocumentSection, Task, User, FeedbackItem
 )
 from backend.app.schemas.schemas import (
     CommentDTO, CommentCreateRequest, CommentResolveRequest, UserRef
 )
 from backend.app.services.permission_service import PermissionService
 from backend.app.services.audit_logger import AuditLogger
-from backend.app.core.errors import NotFoundError, ForbiddenActionError
+from backend.app.core.errors import NotFoundError, ForbiddenActionError, ValidationError
 
 DEFAULT_EXPLANATION_BY_RESOLUTION = {
     "ACCEPTED": "Tiếp thu ý kiến góp ý và đã chỉnh sửa, bổ sung trực tiếp vào nội dung đề mục dự thảo.",
@@ -73,6 +73,26 @@ class CommentService:
 
         if req.parent_id is None and task.feedback_deadline and datetime.utcnow() > task.feedback_deadline:
             raise ForbiddenActionError("Đã quá thời hạn lấy ý kiến góp ý, chức năng tạo góp ý mới đã được đóng")
+
+        # Xác thực section_id thuộc đúng hồ sơ task_id
+        q_sec = (
+            select(DocumentSection)
+            .join(Document, DocumentSection.document_id == Document.id)
+            .where(DocumentSection.id == req.section_id, Document.task_id == task_id)
+        )
+        if not (await db.execute(q_sec)).scalar_one_or_none():
+            raise ForbiddenActionError("Đề mục góp ý không thuộc hồ sơ dự thảo này")
+
+        # Xác thực parent_id (nếu là phản hồi) phải là góp ý gốc cùng hồ sơ và đề mục
+        if req.parent_id is not None:
+            q_parent = select(Comment).where(
+                Comment.id == req.parent_id,
+                Comment.task_id == task_id,
+                Comment.section_id == req.section_id,
+                Comment.parent_id.is_(None),
+            )
+            if not (await db.execute(q_parent)).scalar_one_or_none():
+                raise NotFoundError("Không tìm thấy luồng góp ý gốc hợp lệ để phản hồi")
 
         comment = Comment(
             id=f"cmt-{uuid.uuid4().hex[:6]}",
@@ -153,6 +173,9 @@ class CommentService:
         task = res_t.scalar_one_or_none()
         if not task:
             raise NotFoundError("Không tìm thấy hồ sơ nhiệm vụ")
+
+        if task.workflow_state not in ("FEEDBACK_COLLECTED", "V2_REVISING") or task.pending_gate != "NONE":
+            raise ForbiddenActionError("Chỉ được chốt xử lý góp ý trong giai đoạn lấy ý kiến hoặc tiếp thu, hoàn thiện khi hồ sơ không bị khóa duyệt")
 
         # Cho phép Chuyên viên phụ trách đề mục (SECTION_AUTHOR), Chuyên viên chủ trì, Lãnh đạo hoặc Admin chốt xử lý góp ý
         if not await PermissionService.can_resolve_section_comment(db, task, comment.section_id, user):
@@ -248,10 +271,17 @@ class CommentService:
         if not comment:
             raise NotFoundError("Không tìm thấy góp ý phản biện")
 
+        if status not in ("OPEN", "RESOLVED", "WONTFIX"):
+            raise ValidationError("Trạng thái góp ý không hợp lệ")
+
         q_t = select(Task).where(Task.id == comment.task_id)
         res_t = await db.execute(q_t)
         task = res_t.scalar_one_or_none()
-        if task and not await PermissionService.can_resolve_section_comment(db, task, comment.section_id, user):
+        if not task:
+            raise NotFoundError("Không tìm thấy hồ sơ dự thảo")
+        if task.workflow_state not in ("FEEDBACK_COLLECTED", "V2_REVISING") or task.pending_gate != "NONE":
+            raise ForbiddenActionError("Không thể thay đổi trạng thái góp ý khi hồ sơ đã khóa hoặc đã hoàn tất đóng gói")
+        if not await PermissionService.can_resolve_section_comment(db, task, comment.section_id, user):
             raise ForbiddenActionError("Chỉ Chuyên viên phụ trách đề mục, Chuyên viên chủ trì hoặc Lãnh đạo mới có thể chốt xử lý góp ý")
 
         comment.status = status
@@ -260,6 +290,17 @@ class CommentService:
             fb = (await db.execute(q_fb)).scalar_one_or_none()
             if fb:
                 fb.resolution = "PENDING"
+
+        await AuditLogger.log(
+            db=db,
+            user_id=user.id,
+            user_name=user.full_name,
+            action="UPDATE_COMMENT_STATUS",
+            entity="Comment",
+            entity_id=comment.id,
+            task_id=task.id,
+            detail={"status": status}
+        )
 
         await db.flush()
         return await CommentService._build_comment_dto(db, comment, task, user)

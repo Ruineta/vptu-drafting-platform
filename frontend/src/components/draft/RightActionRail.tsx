@@ -60,7 +60,7 @@ export const RightActionRail: React.FC<RightActionRailProps> = ({
     {
       id: 'attachments' as const,
       label: 'Tệp đính kèm',
-      title: 'Tệp đính kèm & Chỉ đạo',
+      title: 'Tệp đính kèm',
       icon: <Paperclip className="w-4 h-4 shrink-0" />,
       onClick: () => onToggleTab('attachments'),
       isActive: activeRightTab === 'attachments',
@@ -81,18 +81,21 @@ export const RightActionRail: React.FC<RightActionRailProps> = ({
       onMouseLeave={() => setIsRailHovered(false)}
       className={clsx(
         'bg-white border-l border-slate-200/90 flex flex-col py-2 shrink-0 z-40 select-none shadow-xs transition-all duration-200 overflow-hidden',
-        isRailHovered && !activeRightTab ? 'w-40 shadow-xl' : 'w-11'
+        isRailHovered && !activeRightTab && !isHistoryModalOpen && !isFeedbackModalOpen ? 'w-44 shadow-xl' : 'w-11'
       )}
     >
       <div className="w-full flex flex-col gap-1 px-1">
         {railButtons.map((btn) => {
-          const isExpanded = isRailHovered && !activeRightTab;
+          const isExpanded = isRailHovered && !activeRightTab && !isHistoryModalOpen && !isFeedbackModalOpen;
 
           return (
             <button
               key={btn.id}
               type="button"
-              onClick={btn.onClick}
+              onClick={() => {
+                setIsRailHovered(false);
+                btn.onClick();
+              }}
               title={btn.title}
               className={clsx(
                 'relative transition-all rounded-lg flex items-center group',

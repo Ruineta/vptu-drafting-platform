@@ -497,6 +497,9 @@ async def websocket_document_crdt(
     await websocket.accept()
     await document_room_hub.join(doc_id, websocket)
     allowed_section_ids = {s["section_id"] for s in initial_sections if s.get("section_id")}
+    editable_section_ids = {
+        s["section_id"] for s in initial_sections if s.get("section_id") and s.get("can_edit")
+    }
     await websocket.send_json(
         {
             "type": "init",
@@ -519,6 +522,17 @@ async def websocket_document_crdt(
                     err_payload: Dict[str, Any] = {
                         "type": "error",
                         "error": {"code": "VALIDATION_ERROR", "message": "Thiếu section_id"},
+                    }
+                    if seq_id is not None:
+                        err_payload["seq_id"] = seq_id
+                    await websocket.send_json(err_payload)
+                    continue
+
+                if target_section_id not in allowed_section_ids:
+                    err_payload = {
+                        "type": "error",
+                        "section_id": target_section_id,
+                        "error": {"code": "FORBIDDEN_ACTION", "message": "Đề mục không thuộc tài liệu đang kết nối"},
                     }
                     if seq_id is not None:
                         err_payload["seq_id"] = seq_id
@@ -612,7 +626,7 @@ async def websocket_document_crdt(
 
             if msg_type == "live_delta":
                 target_section_id = msg.get("section_id")
-                if target_section_id and target_section_id in allowed_section_ids:
+                if target_section_id and target_section_id in editable_section_ids:
                     await document_room_hub.broadcast(
                         section_id=doc_id,
                         message={

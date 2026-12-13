@@ -152,11 +152,12 @@ class AddMemberRequest(BaseModel):
 
 # --- References ---
 class ReferenceCreateRequest(BaseModel):
-    ref_type: str
-    doc_number: str
+    ref_type: str = "DIRECTIVE"
+    doc_number: str = "Tài liệu liên quan"
     title: str
     issued_date: Optional[str] = None
     effective_status: str = "ACTIVE"
+    file_name: Optional[str] = None
     file_url: Optional[str] = None
 
 # --- Outline & Sections ---

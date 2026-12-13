@@ -132,6 +132,9 @@ class SectionService:
         if task.workflow_state not in ("OUTLINE_LOCKED", "V1_DRAFTING", "FEEDBACK_COLLECTED", "V2_REVISING"):
             raise ForbiddenActionError("Chỉ khởi tạo Tờ trình khi đề cương đã được duyệt hoặc đang trong giai đoạn soạn thảo, lấy ý kiến, hoàn thiện")
 
+        if task.pending_gate != "NONE":
+            raise ForbiddenActionError("Hồ sơ đang chờ Lãnh đạo phê duyệt, không thể khởi tạo hoặc sửa đổi Tờ trình")
+
         target_version = "V2" if task.workflow_state == "V2_REVISING" else "V1"
         q_doc = select(Document).where(
             Document.task_id == task_id,
@@ -161,17 +164,13 @@ class SectionService:
             db.add(doc)
             await db.flush()
 
+        if doc.is_frozen:
+            raise ForbiddenActionError("Tờ trình đang ở trạng thái khóa, không thể khởi tạo lại đề mục")
+
         q_existing = select(DocumentSection).where(
             DocumentSection.document_id == doc.id
         ).order_by(DocumentSection.order_index)
         existing_secs = (await db.execute(q_existing)).scalars().all()
-
-        # Nếu có đề mục mẫu cũ "<p>Nội dung ..." thì xóa để khởi tạo chuẩn
-        if existing_secs and any("<p>Nội dung " in (s.content_html or "") for s in existing_secs):
-            for s in existing_secs:
-                await db.delete(s)
-            await db.flush()
-            existing_secs = []
 
         if not existing_secs:
             ref_str = task.assignment_ref or "văn bản giao nhiệm vụ của Thường trực Thành ủy"
@@ -235,6 +234,16 @@ class SectionService:
                 )
                 db.add(rev)
 
+            await AuditLogger.log(
+                db=db,
+                user_id=user.id,
+                user_name=user.full_name,
+                action="INIT_TO_TRINH",
+                entity="Document",
+                entity_id=doc.id,
+                task_id=task.id,
+                detail={"section_count": len(standard_sections)}
+            )
             await db.commit()
 
         return await SectionService.list_document_sections(db, doc.id, user)
@@ -250,6 +259,15 @@ class SectionService:
 
         if task.lead_author_id != user.id:
             raise ForbiddenActionError("Chỉ Chuyên viên chủ trì mới có quyền cập nhật cấu trúc đề mục Tờ trình")
+
+        if task.document_type == "TO_TRINH":
+            raise ForbiddenActionError("Hồ sơ có loại văn bản chính là Tờ trình nên không cập nhật Tờ trình kèm theo")
+
+        if task.workflow_state not in ("OUTLINE_LOCKED", "V1_DRAFTING", "FEEDBACK_COLLECTED", "V2_REVISING"):
+            raise ForbiddenActionError("Không thể chỉnh sửa cấu trúc Tờ trình ở trạng thái hiện tại của hồ sơ")
+
+        if task.pending_gate != "NONE":
+            raise ForbiddenActionError("Hồ sơ đang chờ Lãnh đạo phê duyệt, không thể chỉnh sửa cấu trúc Tờ trình")
 
         target_version = "V2" if task.workflow_state == "V2_REVISING" else "V1"
         q_doc = select(Document).where(
@@ -277,6 +295,9 @@ class SectionService:
             )
             db.add(doc)
             await db.flush()
+
+        if doc.is_frozen:
+            raise ForbiddenActionError("Tờ trình đang ở trạng thái khóa, không thể chỉnh sửa cấu trúc đề mục")
 
         q_secs = select(DocumentSection).where(DocumentSection.document_id == doc.id)
         existing_secs = (await db.execute(q_secs)).scalars().all()
@@ -321,6 +342,17 @@ class SectionService:
         for old_id, old_sec in existing_map.items():
             if old_id not in incoming_ids:
                 await db.delete(old_sec)
+
+        await AuditLogger.log(
+            db=db,
+            user_id=user.id,
+            user_name=user.full_name,
+            action="UPDATE_TO_TRINH_SECTIONS",
+            entity="Document",
+            entity_id=doc.id,
+            task_id=task.id,
+            detail={"section_count": len(incoming_ids)}
+        )
 
         await db.commit()
         return await SectionService.list_document_sections(db, doc.id, user)
@@ -444,20 +476,21 @@ class SectionService:
                 updated_at=section.updated_at.isoformat() if section.updated_at else None
             )
 
-        # Create SectionRevision
+        # Create SectionRevision (giữ đúng tác giả của phiên bản trước)
         rev = SectionRevision(
             id=f"rev-{uuid.uuid4().hex[:6]}",
             section_id=section.id,
             version_no=section.version_no,
             content_html=section.content_html,
             yjs_state=section.yjs_state,
-            edited_by=user.id,
+            edited_by=section.updated_by or user.id,
             created_at=datetime.utcnow()
         )
         db.add(rev)
 
-        # Update Section
+        # Update Section (xóa yjs_state cũ để client Yjs không ghi đè ngược bản HTTP vừa lưu)
         section.content_html = content_html
+        section.yjs_state = None
         section.version_no += 1
         section.updated_by = user.id
         section.updated_at = datetime.utcnow()
@@ -519,6 +552,23 @@ class SectionService:
         section = res_s.scalar_one_or_none()
         if not section:
             raise NotFoundError("Không tìm thấy đề mục")
+
+        q_d = select(Document).where(Document.id == section.document_id)
+        doc = (await db.execute(q_d)).scalar_one_or_none()
+        if not doc:
+            raise NotFoundError("Không tìm thấy văn bản chứa đề mục")
+
+        q_t = select(Task).where(Task.id == doc.task_id)
+        task = (await db.execute(q_t)).scalar_one_or_none()
+        if not task:
+            raise NotFoundError("Không tìm thấy hồ sơ dự thảo")
+
+        if not await PermissionService.can_view_task(db, task, user):
+            raise ForbiddenActionError("Bạn không có quyền truy cập hồ sơ dự thảo này")
+
+        _, can_edit = await PermissionService.get_section_permission(db, section, doc, task, user)
+        if not can_edit:
+            raise ForbiddenActionError("Bạn không có quyền hợp nhất hoặc chỉnh sửa đề mục này")
 
         updater_name = "Cán bộ khác"
         if section.updated_by:

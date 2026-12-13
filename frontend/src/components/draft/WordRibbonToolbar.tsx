@@ -568,7 +568,7 @@ export const WordRibbonToolbar: React.FC<WordRibbonToolbarProps> = ({
         <button
           type="button"
           onClick={() => onOpenHistory?.()}
-          title="Xem tiến độ xử lý & lịch sử chỉnh sửa"
+          title="Xem tiến độ xử lý, lịch sử chỉnh sửa"
           className={clsx(
             'flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition shrink-0 ml-2 cursor-pointer',
             autoSaveStatus === 'error'

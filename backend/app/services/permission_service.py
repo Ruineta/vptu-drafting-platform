@@ -104,9 +104,9 @@ class PermissionService:
         if res.scalar_one_or_none():
             return True
 
-        # Kho lưu trữ hồ sơ đã đóng gói: chỉ cán bộ đơn vị nội bộ VPTU mới được xem chéo
+        # Kho lưu trữ hồ sơ đã đóng gói: chỉ cán bộ đơn vị nội bộ VPTU mới được xem chéo (fail-closed)
         if task.workflow_state == "V2_FINALIZED":
-            if not user.department or user.department.is_internal:
+            if user.department and user.department.is_internal:
                 return True
         return False
 

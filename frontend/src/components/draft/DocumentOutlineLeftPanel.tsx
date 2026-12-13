@@ -24,6 +24,7 @@ interface DocumentOutlineLeftPanelProps {
   kind: 'DU_THAO' | 'TO_TRINH';
   setKind: (kind: 'DU_THAO' | 'TO_TRINH') => void;
   taskTitle: string;
+  documentType?: string;
   documentTypeLabel: string;
   workflowState?: string;
   canManageSections?: boolean;
@@ -41,6 +42,7 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
   kind,
   setKind,
   taskTitle,
+  documentType,
   documentTypeLabel,
   workflowState,
   canManageSections,
@@ -55,7 +57,7 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
           type="button"
           onClick={onToggle}
           className="absolute top-4 left-3 bg-white hover:bg-slate-50 text-slate-600 hover:text-blue-700 p-2 rounded-lg border border-slate-200/90 shadow-md transition-all flex items-center gap-1.5 text-xs font-semibold select-none group"
-          title="Mở mục lục văn bản (Document tabs & outline)"
+          title="Mở mục lục văn bản"
         >
           <ListOrdered className="w-4 h-4 text-blue-600 group-hover:scale-110 transition-transform" />
           <span className="hidden sm:inline text-[11px] text-slate-700">Mục lục</span>
@@ -89,7 +91,8 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
         </button>
       </div>
 
-      {/* 2. Tabs chuyển đổi Dự thảo chính / Tờ trình kèm theo */}
+      {/* 2. Tabs chuyển đổi Dự thảo chính / Tờ trình kèm theo (ẩn khi văn bản chính là Tờ trình) */}
+      {documentType !== 'TO_TRINH' && (
       <div className="p-2 border-b border-slate-100 bg-slate-50/30">
         <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
           <button
@@ -121,6 +124,7 @@ export const DocumentOutlineLeftPanel: React.FC<DocumentOutlineLeftPanelProps> =
           </button>
         </div>
       </div>
+      )}
 
       {/* 3. Danh sách các đề mục trong văn bản (Headings / Sections list) */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">

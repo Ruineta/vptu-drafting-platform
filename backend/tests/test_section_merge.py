@@ -2,6 +2,7 @@ import anyio
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 
+from backend.app.core.errors import ForbiddenActionError
 from backend.app.models.base import Base
 from backend.app.models.entities import Department, User, Task, Document, DocumentSection, SectionRevision
 from backend.app.services.section_service import SectionService
@@ -35,7 +36,8 @@ async def _setup_section_with_base(base_html: str, server_html: str, base_versio
         task_code="HS-2026-01",
         title="Dự thảo Kế hoạch",
         document_type="KE_HOACH",
-        leader_id="user-a",
+        workflow_state="V1_DRAFTING",
+        leader_id="user-b",
         lead_author_id="user-a",
     )
     doc = Document(

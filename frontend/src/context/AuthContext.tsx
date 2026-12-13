@@ -111,8 +111,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authApi
       .getMe()
       .then((userData) => {
+        const latestToken = getStoredToken() || savedToken;
+        setToken(latestToken);
         setUser(userData);
-        setStoredAuth(savedToken, userData);
+        setStoredAuth(latestToken, userData);
       })
       .catch(() => {
         clearStoredAuth();

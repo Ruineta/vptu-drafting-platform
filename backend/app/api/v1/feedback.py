@@ -34,4 +34,4 @@ async def update_feedback_item(
     """
     Chuyên viên cập nhật phân loại tiếp thu và nội dung giải trình
     """
-    return await FeedbackService.update_feedback_item(db, item_id, req, current_user)
+    return await FeedbackService.update_feedback_item(db, item_id, req, current_user, task_id=task_id)

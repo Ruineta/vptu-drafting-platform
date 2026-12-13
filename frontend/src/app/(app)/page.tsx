@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { dashboardApi, tasksApi } from '@/lib/api';
 import { DashboardDTO, TaskSummaryDTO } from '@/lib/types';
 import { useAuth } from '@/context/AuthContext';
+import { Pagination } from '@/components/common/Pagination';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { UnifiedStatusBadge } from '@/components/ui/Badge';
@@ -28,11 +29,13 @@ export default function DashboardPage() {
   const [tasks, setTasks] = useState<TaskSummaryDTO[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const pageSize = 20;
-  const { user } = useAuth();
+  const { hasScope } = useAuth();
 
   useEffect(() => {
     dashboardApi
@@ -41,10 +44,12 @@ export default function DashboardPage() {
       .catch((err) => console.error('Lỗi tải thống kê bàn làm việc:', err));
   }, []);
 
-  const loadTasks = async (targetPage = page) => {
+  const loadTasks = async (targetPage = page, queryOverride?: string) => {
+    const qVal = queryOverride !== undefined ? queryOverride : appliedSearch;
     try {
       setLoadingTasks(true);
-      const res = await tasksApi.list('mine', searchTerm || undefined, targetPage, pageSize);
+      setLoadError('');
+      const res = await tasksApi.list('mine', qVal || undefined, targetPage, pageSize);
       setTasks(res);
       const tot = (res as any).total ?? res.length;
       const tPages = (res as any).totalPages ?? Math.max(1, Math.ceil(tot / pageSize));
@@ -52,19 +57,20 @@ export default function DashboardPage() {
       setTotalPages(tPages);
       setPage(targetPage);
     } catch (err: any) {
-      alert(err.message || 'Lỗi tải danh sách hồ sơ');
+      setLoadError(err.message || 'Lỗi tải danh sách hồ sơ');
     } finally {
       setLoadingTasks(false);
     }
   };
 
   useEffect(() => {
-    loadTasks(1);
+    loadTasks(1, '');
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    loadTasks(1);
+    setAppliedSearch(searchTerm);
+    loadTasks(1, searchTerm);
   };
 
   const stats = data?.stats || { total: 0, in_progress: 0, waiting_me: 0, finalized: 0 };
@@ -77,7 +83,7 @@ export default function DashboardPage() {
           Bàn làm việc
         </h1>
 
-        {((user?.system_role === 'STAFF' && user?.department?.code !== 'SO_TAI_CHINH') || user?.system_role === 'LEADER' || user?.system_role === 'ADMIN') && (
+        {hasScope('task:create') && (
           <Link href="/tasks/new">
             <Button variant="primary" size="md" className="gap-2 shadow-xs">
               <PlusCircle className="w-4 h-4" /> Khởi tạo hồ sơ mới
@@ -85,6 +91,15 @@ export default function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => loadTasks(page)}>
+            Thử lại
+          </Button>
+        </div>
+      )}
 
       {/* Thẻ KPI thống kê */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -219,72 +234,12 @@ export default function DashboardPage() {
 
             {/* THANH ĐIỀU HƯỚNG PHÂN TRANG (PAGINATION CONTROLS) */}
             {totalCount > 0 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 text-sm text-slate-600 mt-2">
-                <div className="font-medium text-slate-500">
-                  Hiển thị <span className="font-semibold text-slate-800">{(page - 1) * pageSize + 1}</span> -{' '}
-                  <span className="font-semibold text-slate-800">{Math.min(page * pageSize, totalCount)}</span> trên tổng số{' '}
-                  <span className="font-semibold text-blue-700">{totalCount}</span> hồ sơ dự thảo
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={page <= 1 || loadingTasks}
-                    onClick={() => loadTasks(1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang đầu"
-                  >
-                    <ChevronsLeft className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={page <= 1 || loadingTasks}
-                    onClick={() => loadTasks(page - 1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang trước"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center gap-1 mx-0.5">
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
-                      <button
-                        key={pNum}
-                        disabled={loadingTasks}
-                        onClick={() => loadTasks(pNum)}
-                        className={`w-8 h-8 rounded-md text-sm font-semibold transition ${
-                          pNum === page
-                            ? 'bg-blue-700 text-white shadow-xs font-bold'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {pNum}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={page >= totalPages || loadingTasks}
-                    onClick={() => loadTasks(page + 1)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang sau"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={page >= totalPages || loadingTasks}
-                    onClick={() => loadTasks(totalPages)}
-                    className="w-8 h-8 flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition shadow-2xs"
-                    title="Trang cuối"
-                  >
-                    <ChevronsRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+              <Pagination
+                currentPage={page}
+                totalItems={totalCount}
+                pageSize={pageSize}
+                onPageChange={(pNum) => loadTasks(pNum)}
+              />
             )}
           </>
         )}

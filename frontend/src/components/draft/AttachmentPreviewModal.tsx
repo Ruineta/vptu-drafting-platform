@@ -61,16 +61,16 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
             >
               <Printer className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                alert(`Tải tệp đính kèm: ${attachment.file_url || `${docNumber}.pdf`}`);
-              }}
-              className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-blue-800 hover:bg-slate-100 transition"
-              title="Tải tệp đính kèm về máy"
-            >
-              <Download className="w-4 h-4" />
-            </button>
+            {attachment.file_url && (
+              <a
+                href={attachment.file_url}
+                download
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-blue-800 hover:bg-slate-100 transition inline-flex items-center justify-center"
+                title="Tải tệp đính kèm về máy"
+              >
+                <Download className="w-4 h-4" />
+              </a>
+            )}
             <button
               type="button"
               onClick={onClose}

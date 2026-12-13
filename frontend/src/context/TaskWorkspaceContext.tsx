@@ -44,7 +44,7 @@ export function TaskWorkspaceProvider({ children }: { children: React.ReactNode 
       const data = await tasksApi.getDetail(taskId);
       setTask(data);
     } catch (err: any) {
-      setError(err.message || 'Không thể tải hồ sơ nhiệm vụ');
+      setError(err.message || 'Không thể tải hồ sơ dự thảo');
     } finally {
       setIsLoading(false);
     }
@@ -86,7 +86,7 @@ export function TaskWorkspaceProvider({ children }: { children: React.ReactNode 
     } catch (err: any) {
       if (err instanceof ApiError && err.failed_guards && err.failed_guards.length > 0) {
         setFailedGuards(err.failed_guards);
-        alert(`Không thể thực hiện (${err.code}):\n- ${err.failed_guards.join('\n- ')}`);
+        alert(`Không thể thực hiện thao tác:\n- ${err.failed_guards.join('\n- ')}`);
       } else {
         alert(`Lỗi: ${err.message}`);
       }

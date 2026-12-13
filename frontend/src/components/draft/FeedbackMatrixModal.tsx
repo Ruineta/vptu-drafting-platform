@@ -64,17 +64,17 @@ export const FeedbackMatrixModal: React.FC<FeedbackMatrixModalProps> = ({
   const explainedCount = feedbackItems.filter((f) => f.resolution === 'EXPLAINED').length;
   const pendingCount = feedbackItems.filter((f) => f.resolution === 'PENDING').length;
 
-  const isLeader = task.my_task_role === 'LEADER';
   const isLeadAuthor = task.my_task_role === 'LEAD_AUTHOR';
   const isFrozenStage =
-    task.workflow_state === 'V2_FINALIZED' || task.pending_gate === 'READY_TO_SIGN';
+    task.workflow_state === 'V2_FINALIZED' ||
+    task.pending_gate !== 'NONE' ||
+    !['FEEDBACK_COLLECTED', 'V2_REVISING'].includes(task.workflow_state);
 
   const canEditRow = (item: FeedbackItemDTO): boolean => {
     if (isFrozenStage) return false;
-    if (isLeadAuthor || isLeader) return true;
+    if (isLeadAuthor) return true;
     const sec = sections.find((s) => s.id === item.section_id);
-    if (sec && (sec.can_edit || sec.my_permission === 'EDIT')) return true;
-    return task.allowed_actions.includes('RESOLVE_FEEDBACK');
+    return Boolean(sec && (sec.can_edit || sec.my_permission === 'EDIT'));
   };
 
   const handleStartEdit = (item: FeedbackItemDTO) => {

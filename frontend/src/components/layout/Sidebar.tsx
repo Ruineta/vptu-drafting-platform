@@ -18,10 +18,9 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed = false }) => {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user, hasScope } = useAuth();
 
-  const isInternalStaff = user?.system_role === 'STAFF' && user?.department?.code !== 'SO_TAI_CHINH';
-  const canCreateTask = isInternalStaff || user?.system_role === 'LEADER' || user?.system_role === 'ADMIN';
+  const canCreateTask = hasScope('task:create');
   const isAdmin = user?.system_role === 'ADMIN';
 
   const menuItems = [
