@@ -33,15 +33,23 @@ export const DiffModal: React.FC<DiffModalProps> = ({ item, diffOps, onClose }) 
           </button>
         </div>
 
-        {/* Chú giải: Chuẩn hóa nhãn 'Lược bỏ' và 'Thêm mới' */}
-        <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-3 text-xs">
-          <span className="text-slate-500 font-semibold">Chú giải:</span>
-          <span className="inline-flex items-center gap-1 bg-red-100 text-red-800 px-2 py-0.5 rounded text-[11px] font-medium line-through">
-            Lược bỏ
-          </span>
-          <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[11px] font-bold">
-            Thêm mới
-          </span>
+        {/* Chú giải & Thông tin người chỉnh sửa trong phần nội dung */}
+        <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="text-slate-500 font-semibold">Chú giải:</span>
+            <span className="inline-flex items-center gap-1 bg-red-100 text-red-800 px-2 py-0.5 rounded text-[11px] font-medium line-through">
+              Lược bỏ
+            </span>
+            <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[11px] font-bold">
+              Thêm mới
+            </span>
+          </div>
+          {item.editorName && (
+            <div className="text-slate-600">
+              Cập nhật bởi: <span className="font-semibold text-slate-900">{item.editorName}</span>
+              {item.updatedAt ? <span className="text-slate-400 ml-1.5">• {item.updatedAt}</span> : null}
+            </div>
+          )}
         </div>
 
         {/* Vùng hiển thị Diff */}

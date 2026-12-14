@@ -209,6 +209,7 @@ export interface SectionDTO {
   content_html: string;
   version_no: number;
   updated_at: string;
+  updated_by_name?: string | null;
   my_permission: SectionPermissionType;
   can_edit: boolean;
   lock?: SectionLockInfo | null;

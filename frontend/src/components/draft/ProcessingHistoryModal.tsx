@@ -73,11 +73,13 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
       activeSec.id === editingSectionId ? editorContent : activeSec.content_html || '';
 
     if (revList.length > 0) {
-      // Bản mới nhất (Hiện tại)
+      // Bản mới nhất (Hiện tại) - tên người sửa chỉ hiển thị khi mở Diff nội dung
       versionItems.push({
         versionNo: activeSec.version_no,
         editorName:
-          activeSec.assignee?.full_name || user?.full_name || task.lead_author.full_name,
+          activeSec.updated_by_name ||
+          revList[0]?.edited_by?.full_name ||
+          task.lead_author.full_name,
         editorRole: activeSec.assignee ? 'Cán bộ biên soạn' : 'Chuyên viên chủ trì',
         dateStr: formatDateDot(activeSec.updated_at),
         timeStr: formatTimeHM(activeSec.updated_at),
@@ -111,7 +113,9 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
       versionItems.push({
         versionNo: activeSec.version_no || 1,
         editorName:
-          activeSec.assignee?.full_name || user?.full_name || task.lead_author.full_name,
+          activeSec.updated_by_name ||
+          activeSec.assignee?.full_name ||
+          task.lead_author.full_name,
         editorRole: activeSec.assignee ? 'Cán bộ biên soạn' : 'Chuyên viên chủ trì',
         dateStr: formatDateDot(activeSec.updated_at || task.created_at),
         timeStr: formatTimeHM(activeSec.updated_at || task.created_at),
@@ -229,20 +233,18 @@ export const ProcessingHistoryModal: React.FC<ProcessingHistoryModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Thẻ card sự kiện màu trắng trải dài toàn bộ chiều rộng */}
+                        {/* Thẻ card mốc snapshot chung (không gắn tên người sửa trên mốc chung; thông tin người sửa hiển thị trong nội dung Diff) */}
                         <div className="flex-1 w-full min-w-0 bg-white rounded-xl shadow-xs border border-slate-200/80 px-4 py-3 hover:shadow-sm transition">
                           <div className="flex items-center justify-between gap-3">
                             <div className="flex items-center gap-2 flex-wrap min-w-0">
                               <span className="font-bold text-xs sm:text-sm text-slate-900 shrink-0">
                                 Bản #{item.versionNo}
                               </span>
-                              <span className="text-slate-300">•</span>
-                              <span className="text-xs sm:text-sm font-semibold text-slate-800 truncate">
-                                {item.editorName}
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium shrink-0">
-                                {item.editorRole}
-                              </span>
+                              {isLatest && (
+                                <span className="text-[11px] px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-medium shrink-0">
+                                  Bản hiện tại
+                                </span>
+                              )}
                             </div>
 
                             {isInitial ? (

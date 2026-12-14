@@ -71,6 +71,10 @@ class SectionService:
                     is_mine=lock_info["is_mine"]
                 )
 
+            updated_by_name = None
+            if s.updated_by:
+                updated_by_name = (await db.execute(select(User.full_name).where(User.id == s.updated_by))).scalar_one_or_none()
+
             dtos.append(SectionDTO(
                 id=s.id,
                 document_id=s.document_id,
@@ -82,6 +86,7 @@ class SectionService:
                 content_html=s.content_html,
                 version_no=s.version_no,
                 updated_at=s.updated_at.isoformat(),
+                updated_by_name=updated_by_name,
                 my_permission=perm,
                 can_edit=can_edit,
                 lock=lock_dto,
@@ -408,6 +413,10 @@ class SectionService:
                 is_mine=lock_info["is_mine"]
             )
 
+        updated_by_name = None
+        if section.updated_by:
+            updated_by_name = (await db.execute(select(User.full_name).where(User.id == section.updated_by))).scalar_one_or_none()
+
         return SectionDTO(
             id=section.id,
             document_id=section.document_id,
@@ -419,6 +428,7 @@ class SectionService:
             content_html=section.content_html,
             version_no=section.version_no,
             updated_at=section.updated_at.isoformat(),
+            updated_by_name=updated_by_name,
             my_permission=perm,
             can_edit=can_edit,
             lock=lock_dto,
@@ -527,6 +537,7 @@ class SectionService:
             content_html=section.content_html,
             version_no=section.version_no,
             updated_at=section.updated_at.isoformat(),
+            updated_by_name=user.full_name,
             my_permission=perm,
             can_edit=can_edit,
             lock=lock_dto,

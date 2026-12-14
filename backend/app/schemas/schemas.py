@@ -203,6 +203,7 @@ class SectionDTO(BaseModel):
     content_html: str
     version_no: int
     updated_at: str
+    updated_by_name: Optional[str] = None
     my_permission: str
     can_edit: bool
     lock: Optional[SectionLockInfo] = None
