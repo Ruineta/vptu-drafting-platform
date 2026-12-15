@@ -225,20 +225,21 @@ const SectionBoxItem = memo(function SectionBoxItem({
             : 'border-2 border-rose-100/70 bg-slate-50/30 p-3 -mx-3'
       )}
     >
-      {/* Nút thêm góp ý nhanh khi hover đề mục (giống Google Docs) */}
-      {canComment && onQuickCommentSection && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onQuickCommentSection(sec);
-          }}
-          title="Thêm góp ý cho đề mục này"
-          className="print-hide absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 shadow-sm text-[11px] font-sans font-semibold cursor-pointer"
-        >
-          <MessageSquarePlus className="w-3.5 h-3.5" />
-          <span>Góp ý</span>
-        </button>
+      {/* Nút thêm góp ý nhanh nằm ở khoảng không ngoài mép phải trang giấy A4 khi hover đề mục (chỉ hiện với đề mục người dùng không sửa trực tiếp) */}
+      {canComment && !canEditThis && onQuickCommentSection && (
+        <div className="print-hide hidden xl:flex items-start absolute top-1 left-full pl-[86px] z-20 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickCommentSection(sec);
+            }}
+            title="Thêm góp ý cho đề mục này"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white hover:bg-blue-50 text-blue-700 border border-slate-200/90 hover:border-blue-300 shadow-md cursor-pointer transition"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+          </button>
+        </div>
       )}
 
       {/* Icon ổ khóa đỏ nhạt góc dưới bên phải cho đề mục không có quyền sửa */}

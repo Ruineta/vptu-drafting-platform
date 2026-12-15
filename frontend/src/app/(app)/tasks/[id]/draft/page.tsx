@@ -1360,6 +1360,13 @@ export default function CollaborativeDraftPage() {
       const element = anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement;
       const secContainer = element?.closest('[data-section-id]');
       const secId = secContainer?.getAttribute('data-section-id');
+      const targetSec = secId ? sections.find((s) => s.id === secId) : null;
+
+      // Không mở bong bóng góp ý phản biện trên chính đề mục người dùng đang có quyền sửa trực tiếp
+      if (targetSec && targetSec.can_edit) {
+        setSelectionBubble(null);
+        return;
+      }
 
       if (secId && text) {
         try {

@@ -909,6 +909,7 @@ async def _test_external_user_cannot_view_unrelated_archived_task():
         await client.put(f"/api/v1/sections/{secs[0]['id']}/content", json={"content_html": "<p>Nội dung nội bộ đầy đủ</p>", "lock_token": "auto", "base_version": 1}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V1"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "RELEASE_V1", "payload": {"reviewer_ids": ["user-nam"], "feedback_deadline": "2099-12-31"}}, headers=h_an)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V2"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SIGN_PACKAGE"}, headers=h_an)
 
@@ -944,6 +945,99 @@ async def _test_dashboard_kpi_filters_match_counts():
                 assert all(item["workflow_state"] == "V2_FINALIZED" for item in body["items"])
             elif key == "in_progress":
                 assert all(item["workflow_state"] != "V2_FINALIZED" for item in body["items"])
+
+
+def test_comment_reply_resolve_and_extend_feedback_rules():
+    anyio.run(_test_comment_reply_resolve_and_extend_feedback_rules)
+
+
+async def _test_comment_reply_resolve_and_extend_feedback_rules():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        h_ha = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
+        h_nam = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'levannam', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
+        h_an = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'nguyenvanan', 'password': 'Vptu@2026'})).json()['access_token']}"}
+        client.cookies.clear()
+        h_tuan = {"Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'stc_reviewer', 'password': 'Vptu@2026'})).json()['access_token']}"}
+
+        task_id = (await client.post("/api/v1/tasks", json={"title": "Kiểm tra phân quyền góp ý, phản hồi, giải trình và gia hạn", "document_type": "KE_HOACH", "leader_id": "user-an", "outline_content": "<p>Đề cương</p>"}, headers=h_ha)).json()["id"]
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_OUTLINE"}, headers=h_ha)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "APPROVE_OUTLINE"}, headers=h_an)
+        await client.put(
+            f"/api/v1/tasks/{task_id}/outline",
+            json={
+                "sections": [
+                    {"code": "SEC_1", "title": "Mục I", "order_index": 1, "assignee_user_id": "user-ha"},
+                    {"code": "SEC_2", "title": "Mục II", "order_index": 2, "assignee_user_id": "user-nam"},
+                ]
+            },
+            headers=h_ha,
+        )
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "START_DRAFTING"}, headers=h_ha)
+        secs = (await client.get(f"/api/v1/tasks/{task_id}/sections?kind=DU_THAO&version=V1", headers=h_ha)).json()
+        sec1_id, sec2_id = secs[0]["id"], secs[1]["id"]
+        await client.put(f"/api/v1/sections/{sec1_id}/content", json={"content_html": "<p>Nội dung mục I đủ dài.</p>", "lock_token": "auto", "base_version": 1}, headers=h_ha)
+        await client.put(f"/api/v1/sections/{sec2_id}/content", json={"content_html": "<p>Nội dung mục II đủ dài.</p>", "lock_token": "auto", "base_version": 1}, headers=h_nam)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V1"}, headers=h_ha)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "RELEASE_V1", "payload": {"reviewer_ids": ["user-tuan"], "feedback_deadline": "2020-01-01"}}, headers=h_an)
+
+        # Khi đã quá hạn lấy ý kiến: allowed_actions có EXTEND_FEEDBACK & SUBMIT_V2 (không có CLOSE_FEEDBACK)
+        detail_expired = (await client.get(f"/api/v1/tasks/{task_id}", headers=h_ha)).json()
+        assert "EXTEND_FEEDBACK" in detail_expired["allowed_actions"]
+        assert "SUBMIT_V2" in detail_expired["allowed_actions"]
+        assert "CLOSE_FEEDBACK" not in detail_expired["allowed_actions"]
+
+        # Gia hạn lấy ý kiến sang tương lai -> chuyển lại chỉ còn CLOSE_FEEDBACK
+        ext_res = await client.post(
+            f"/api/v1/tasks/{task_id}/transitions",
+            json={"action": "EXTEND_FEEDBACK", "payload": {"feedback_deadline": "2099-12-31"}, "note": "Gia hạn thêm"},
+            headers=h_ha,
+        )
+        assert ext_res.status_code == 200
+        assert "CLOSE_FEEDBACK" in ext_res.json()["allowed_actions"]
+        assert "SUBMIT_V2" not in ext_res.json()["allowed_actions"]
+
+        # PA1: Người đang có quyền sửa đề mục (can_edit=True) không được tự tạo góp ý phản biện trên chính đề mục đó -> 403
+        self_cmt_ha = await client.post(f"/api/v1/tasks/{task_id}/comments", json={"section_id": sec1_id, "anchor_text": "Nội dung", "content": "Tự góp ý"}, headers=h_ha)
+        assert self_cmt_ha.status_code == 403
+        self_cmt_nam = await client.post(f"/api/v1/tasks/{task_id}/comments", json={"section_id": sec2_id, "anchor_text": "Nội dung", "content": "Tự góp ý mục II"}, headers=h_nam)
+        assert self_cmt_nam.status_code == 403
+
+        # SECTION_AUTHOR (user-nam) góp ý được trên Mục I (mục không thuộc quyền sửa của mình)
+        nam_on_sec1 = await client.post(f"/api/v1/tasks/{task_id}/comments", json={"section_id": sec1_id, "anchor_text": "Nội dung", "content": "Đề nghị bổ sung mục I"}, headers=h_nam)
+        assert nam_on_sec1.status_code == 200
+        assert nam_on_sec1.json()["can_resolve"] is False
+
+        # REVIEWER (user-tuan) góp ý trên Mục II -> REVIEWER không được Resolve, nhưng Reply được
+        tuan_on_sec2 = await client.post(f"/api/v1/tasks/{task_id}/comments", json={"section_id": sec2_id, "anchor_text": "Nội dung", "content": "Đề nghị sửa mục II"}, headers=h_tuan)
+        assert tuan_on_sec2.status_code == 200
+        cmt2_id = tuan_on_sec2.json()["id"]
+        assert tuan_on_sec2.json()["can_resolve"] is False
+
+        tuan_resolve = await client.post(f"/api/v1/comments/{cmt2_id}/resolve", json={"resolution": "ACCEPTED"}, headers=h_tuan)
+        assert tuan_resolve.status_code == 403
+
+        # Lãnh đạo (user-an) tự góp ý -> không được tự Resolve góp ý của chính mình
+        an_on_sec2 = await client.post(f"/api/v1/tasks/{task_id}/comments", json={"section_id": sec2_id, "anchor_text": "Nội dung", "content": "Lãnh đạo góp ý mục II"}, headers=h_an)
+        assert an_on_sec2.status_code == 200
+        an_cmt_id = an_on_sec2.json()["id"]
+        assert an_on_sec2.json()["can_resolve"] is False
+        assert (await client.post(f"/api/v1/comments/{an_cmt_id}/resolve", json={"resolution": "ACCEPTED"}, headers=h_an)).status_code == 403
+
+        # Chốt lấy ý kiến sang V2_REVISING -> thành viên hồ sơ vẫn Reply trao đổi được trong luồng, không tạo được góp ý mới
+        close_res = await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
+        assert close_res.status_code == 200
+        v2_cmts = (await client.get(f"/api/v1/tasks/{task_id}/comments", headers=h_tuan)).json()
+        v2_cmt2 = next(c for c in v2_cmts if c["id"] == cmt2_id)
+        tuan_reply_v2 = await client.post(
+            f"/api/v1/tasks/{task_id}/comments",
+            json={"section_id": v2_cmt2["section_id"], "parent_id": cmt2_id, "anchor_text": "Nội dung", "content": "Tôi đã xem bản cập nhật mục II"},
+            headers=h_tuan,
+        )
+        assert tuan_reply_v2.status_code == 200
+
 
 
 

@@ -67,24 +67,40 @@ class CommentService:
         if not task:
             raise NotFoundError("Không tìm thấy hồ sơ nhiệm vụ")
 
-        allowed_actions = await PermissionService.get_allowed_actions(db, task, user)
-        if "COMMENT" not in allowed_actions:
-            raise ForbiddenActionError("Bạn không có quyền gửi góp ý phản biện ở giai đoạn này")
-
-        if req.parent_id is None and task.feedback_deadline and datetime.utcnow() > task.feedback_deadline:
-            raise ForbiddenActionError("Đã quá thời hạn lấy ý kiến góp ý, chức năng tạo góp ý mới đã được đóng")
-
         # Xác thực section_id thuộc đúng hồ sơ task_id
         q_sec = (
-            select(DocumentSection)
+            select(DocumentSection, Document)
             .join(Document, DocumentSection.document_id == Document.id)
             .where(DocumentSection.id == req.section_id, Document.task_id == task_id)
         )
-        if not (await db.execute(q_sec)).scalar_one_or_none():
+        sec_row = (await db.execute(q_sec)).first()
+        if not sec_row:
             raise ForbiddenActionError("Đề mục góp ý không thuộc hồ sơ dự thảo này")
+        section, doc = sec_row
 
-        # Xác thực parent_id (nếu là phản hồi) phải là góp ý gốc cùng hồ sơ và đề mục
-        if req.parent_id is not None:
+        if req.parent_id is None:
+            allowed_actions = await PermissionService.get_allowed_actions(db, task, user)
+            if "COMMENT" not in allowed_actions:
+                raise ForbiddenActionError("Bạn không có quyền gửi góp ý phản biện ở giai đoạn này")
+
+            if task.feedback_deadline and datetime.utcnow() > task.feedback_deadline:
+                raise ForbiddenActionError("Đã quá thời hạn lấy ý kiến góp ý, chức năng tạo góp ý mới đã được đóng")
+
+            _, can_edit = await PermissionService.get_section_permission(db, section, doc, task, user)
+            if can_edit:
+                raise ForbiddenActionError(
+                    "Bạn có quyền chỉnh sửa trực tiếp đề mục này, vui lòng sửa trực tiếp thay vì tạo góp ý phản biện"
+                )
+        else:
+            # Trả lời trao đổi trong luồng (Reply): mọi thành viên hồ sơ được phép trao đổi ở giai đoạn lấy ý kiến / hoàn thiện
+            task_role = await PermissionService.get_task_role(db, task, user)
+            if (
+                task.workflow_state not in ("FEEDBACK_COLLECTED", "V2_REVISING")
+                or task.pending_gate != "NONE"
+                or (task_role is None and user.system_role != "ADMIN")
+            ):
+                raise ForbiddenActionError("Bạn không có quyền trả lời trao đổi trong luồng góp ý ở giai đoạn này")
+
             q_parent = select(Comment).where(
                 Comment.id == req.parent_id,
                 Comment.task_id == task_id,
@@ -176,6 +192,9 @@ class CommentService:
 
         if task.workflow_state not in ("FEEDBACK_COLLECTED", "V2_REVISING") or task.pending_gate != "NONE":
             raise ForbiddenActionError("Chỉ được chốt xử lý góp ý trong giai đoạn lấy ý kiến hoặc tiếp thu, hoàn thiện khi hồ sơ không bị khóa duyệt")
+
+        if comment.author_id == user.id:
+            raise ForbiddenActionError("Không thể tự tiếp thu, giải trình ý kiến góp ý của chính mình")
 
         # Cho phép Chuyên viên phụ trách đề mục (SECTION_AUTHOR), Chuyên viên chủ trì, Lãnh đạo hoặc Admin chốt xử lý góp ý
         if not await PermissionService.can_resolve_section_comment(db, task, comment.section_id, user):
@@ -364,7 +383,7 @@ class CommentService:
         revised_val = fb.revised_text if fb else None
 
         can_resolve_flag = False
-        if task and current_user:
+        if task and current_user and c.author_id != current_user.id:
             can_resolve_flag = await PermissionService.can_resolve_section_comment(db, task, c.section_id, current_user)
 
         return CommentDTO(

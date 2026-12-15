@@ -81,6 +81,11 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
   const [resolveSavingId, setResolveSavingId] = useState<string | null>(null);
 
   const canManageMembers = task.allowed_actions.includes('MANAGE_MEMBERS');
+  const commentableSections = sections.filter((s) => !s.can_edit);
+  const canReplyInThread =
+    (task.workflow_state === 'FEEDBACK_COLLECTED' || task.workflow_state === 'V2_REVISING') &&
+    task.pending_gate === 'NONE' &&
+    Boolean(task.my_task_role);
 
   useEffect(() => {
     if (activeRightTab === 'members' && canManageMembers && allUsers.length === 0) {
@@ -493,11 +498,14 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                     }}
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-slate-50 focus:bg-white text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
                   >
-                    {sections.map((sec, idx) => (
-                      <option key={sec.id} value={sec.id}>
-                        #{idx + 1} {sec.title}
-                      </option>
-                    ))}
+                    {commentableSections.map((sec) => {
+                      const idx = sections.findIndex((s) => s.id === sec.id);
+                      return (
+                        <option key={sec.id} value={sec.id}>
+                          #{idx + 1} {sec.title}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -538,13 +546,13 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                   </Button>
                 </div>
               </div>
-            ) : canComment ? (
+            ) : canComment && commentableSections.length > 0 ? (
               <div className="flex items-center justify-between gap-2 pb-1">
                 <span className="text-[11px] text-slate-500">Bôi đen văn bản để góp ý</span>
                 <button
                   type="button"
                   onClick={() => {
-                    const firstSec = sections[0];
+                    const firstSec = commentableSections[0];
                     if (firstSec) {
                       onDraftCommentChange({
                         sectionId: firstSec.id,
@@ -575,9 +583,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                   const isResolveStageOpen =
                     (task.workflow_state === 'FEEDBACK_COLLECTED' || task.workflow_state === 'V2_REVISING') &&
                     task.pending_gate === 'NONE';
-                  const canUserResolve =
-                    isResolveStageOpen &&
-                    (Boolean(c.can_resolve) || task.my_task_role === 'LEAD_AUTHOR');
+                  const canUserResolve = isResolveStageOpen && Boolean(c.can_resolve);
                   const isResolvingThis = resolvingCommentId === c.id;
                   const currentReplyDraft = replyTexts[c.id] || '';
 
@@ -714,7 +720,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                       )}
 
                       {/* Ô nhập trả lời trong Thread (khi chưa mở form chốt Resolve) */}
-                      {(canComment || canUserResolve) && !isResolvingThis && (
+                      {(canReplyInThread || canComment || canUserResolve) && !isResolvingThis && (
                         <div
                           className="flex items-center gap-1.5 pt-1"
                           onClick={(e) => e.stopPropagation()}
