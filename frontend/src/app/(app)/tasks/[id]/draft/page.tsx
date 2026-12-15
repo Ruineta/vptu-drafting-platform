@@ -1634,6 +1634,34 @@ export default function CollaborativeDraftPage() {
     setActiveRightTab((prev) => (prev === tab ? null : tab));
   };
 
+  const livePeersBySection = useMemo(() => {
+    const nowMs = Date.now();
+    return Object.entries(peerPresenceMap).reduce<Record<string, RemotePeerCursor[]>>(
+      (acc, [actorId, p]) => {
+        if (p.sectionId) {
+          const cursor: RemotePeerCursor = {
+            actorId,
+            actorName: p.name,
+            color: p.color,
+            anchor: p.anchor,
+            head: p.head,
+            active: nowMs - p.lastActiveAt < 3000,
+          };
+          acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], cursor] : [cursor];
+        }
+        return acc;
+      },
+      {}
+    );
+  }, [peerPresenceMap, presenceTick]);
+
+  isDocFrozenRef.current = Boolean(
+    task &&
+      (task.workflow_state === 'V2_FINALIZED' ||
+        task.pending_gate !== 'NONE' ||
+        task.documents?.some((d) => d.is_frozen))
+  );
+
   if (workspaceLoading) {
     return (
       <div className="fixed inset-0 z-50 bg-slate-50 flex items-center justify-center">
@@ -1697,33 +1725,6 @@ export default function CollaborativeDraftPage() {
   saveHandlerRef.current = handleToolbarSaveActive;
 
   const totalFeedbackCount = feedbackItems.length || comments.length;
-  const livePeersBySection = useMemo(() => {
-    const nowMs = Date.now();
-    return Object.entries(peerPresenceMap).reduce<Record<string, RemotePeerCursor[]>>(
-      (acc, [actorId, p]) => {
-        if (p.sectionId) {
-          const cursor: RemotePeerCursor = {
-            actorId,
-            actorName: p.name,
-            color: p.color,
-            anchor: p.anchor,
-            head: p.head,
-            active: nowMs - p.lastActiveAt < 3000,
-          };
-          acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], cursor] : [cursor];
-        }
-        return acc;
-      },
-      {}
-    );
-  }, [peerPresenceMap, presenceTick]);
-
-  isDocFrozenRef.current = Boolean(
-    task &&
-      (task.workflow_state === 'V2_FINALIZED' ||
-        task.pending_gate !== 'NONE' ||
-        task.documents?.some((d) => d.is_frozen))
-  );
 
   return (
     <div className="font-sans fixed inset-0 z-50 bg-[#eef2f6] flex flex-col overflow-hidden">
