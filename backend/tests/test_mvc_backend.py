@@ -905,6 +905,36 @@ async def _test_external_user_cannot_view_unrelated_archived_task():
         assert (await client.get(f"/api/v1/tasks/{task_id}", headers=h_tuan)).status_code == 403
 
 
+def test_dashboard_kpi_filters_match_counts():
+    anyio.run(_test_dashboard_kpi_filters_match_counts)
+
+
+async def _test_dashboard_kpi_filters_match_counts():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        h_ha = {
+            "Authorization": f"Bearer {(await client.post('/api/v1/auth/login', json={'username': 'chudinhha', 'password': 'Vptu@2026'})).json()['access_token']}"
+        }
+        dash_res = await client.get("/api/v1/dashboard", headers=h_ha)
+        assert dash_res.status_code == 200
+        stats = dash_res.json()["stats"]
+
+        for key in ("all", "in_progress", "waiting_me", "finalized"):
+            res = await client.get(f"/api/v1/tasks?scope=mine&filter={key}&size=100", headers=h_ha)
+            assert res.status_code == 200
+            body = res.json()
+            expected_key = "total" if key == "all" else key
+            assert body["total"] == stats[expected_key]
+            assert len(body["items"]) == min(100, stats[expected_key])
+            if key == "waiting_me":
+                assert all(item["needs_my_action"] is True for item in body["items"])
+            elif key == "finalized":
+                assert all(item["workflow_state"] == "V2_FINALIZED" for item in body["items"])
+            elif key == "in_progress":
+                assert all(item["workflow_state"] != "V2_FINALIZED" for item in body["items"])
+
+
+
 
 
 

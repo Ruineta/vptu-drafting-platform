@@ -101,8 +101,28 @@ export const WordRibbonToolbar: React.FC<WordRibbonToolbarProps> = ({
 }) => {
   const [isColorMenuOpen, setIsColorMenuOpen] = useState(false);
   const [isHighlightMenuOpen, setIsHighlightMenuOpen] = useState(false);
+  const [, setEditorTick] = useState(0);
   const colorMenuRef = useRef<HTMLDivElement | null>(null);
   const highlightMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    let rafId = 0;
+    const scheduleBump = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        setEditorTick((t) => (t + 1) % 1000000);
+      });
+    };
+    activeEditor.on('selectionUpdate', scheduleBump);
+    activeEditor.on('transaction', scheduleBump);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      activeEditor.off('selectionUpdate', scheduleBump);
+      activeEditor.off('transaction', scheduleBump);
+    };
+  }, [activeEditor]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {

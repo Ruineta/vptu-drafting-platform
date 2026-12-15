@@ -27,6 +27,23 @@ export const remoteCursorPluginKey = new PluginKey<RemotePeerCursor[]>('remoteCu
 export function updateRemoteCursors(editor: Editor | null, peers: RemotePeerCursor[]): void {
   if (!editor || editor.isDestroyed) return;
   try {
+    const current = remoteCursorPluginKey.getState(editor.state) || [];
+    if (
+      current.length === peers.length &&
+      current.every((item, idx) => {
+        const next = peers[idx];
+        return (
+          item.actorId === next.actorId &&
+          item.actorName === next.actorName &&
+          item.color === next.color &&
+          item.anchor === next.anchor &&
+          item.head === next.head &&
+          Boolean(item.active) === Boolean(next.active)
+        );
+      })
+    ) {
+      return;
+    }
     editor.view.dispatch(editor.state.tr.setMeta(remoteCursorPluginKey, peers));
   } catch {
     // Bỏ qua nếu editor chưa mount view hoàn chỉnh

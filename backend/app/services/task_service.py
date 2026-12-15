@@ -24,15 +24,17 @@ class TaskService:
         state: Optional[str] = None,
         q: Optional[str] = None,
         page: int = 1,
-        size: int = 20
+        size: int = 20,
+        kpi_filter: Optional[str] = None,
     ) -> Tuple[List[TaskSummaryDTO], int]:
         query = select(Task)
+        member_task_ids = select(TaskMember.task_id).where(TaskMember.user_id == user.id)
+        is_internal = bool(user.department and user.department.is_internal)
 
         if scope == "archive":
             query = query.where(Task.workflow_state == "V2_FINALIZED")
             # Đơn vị phối hợp bên ngoài chỉ xem được hồ sơ lưu trữ mà mình từng tham gia
             if user.system_role != "ADMIN" and user.department and not user.department.is_internal:
-                member_task_ids = select(TaskMember.task_id).where(TaskMember.user_id == user.id)
                 query = query.where(
                     or_(
                         Task.leader_id == user.id,
@@ -40,9 +42,39 @@ class TaskService:
                         Task.id.in_(member_task_ids),
                     )
                 )
+        elif kpi_filter == "waiting_me":
+            query = query.where(
+                or_(
+                    Task.leader_id == user.id,
+                    Task.lead_author_id == user.id,
+                    Task.id.in_(member_task_ids),
+                )
+            )
+        elif kpi_filter in ("all", "in_progress", "finalized"):
+            if user.system_role != "ADMIN":
+                if is_internal:
+                    query = query.where(
+                        or_(
+                            Task.leader_id == user.id,
+                            Task.lead_author_id == user.id,
+                            Task.id.in_(member_task_ids),
+                            Task.workflow_state == "V2_FINALIZED",
+                        )
+                    )
+                else:
+                    query = query.where(
+                        or_(
+                            Task.leader_id == user.id,
+                            Task.lead_author_id == user.id,
+                            Task.id.in_(member_task_ids),
+                        )
+                    )
+            if kpi_filter == "in_progress":
+                query = query.where(Task.workflow_state != "V2_FINALIZED")
+            elif kpi_filter == "finalized":
+                query = query.where(Task.workflow_state == "V2_FINALIZED")
         elif user.system_role != "ADMIN":
             # mine: user is leader, lead_author, or member
-            member_task_ids = select(TaskMember.task_id).where(TaskMember.user_id == user.id)
             query = query.where(
                 or_(
                     Task.leader_id == user.id,
@@ -57,6 +89,19 @@ class TaskService:
         if q and q.strip():
             term = f"%{q.strip()}%"
             query = query.where(or_(Task.title.ilike(term), Task.task_code.ilike(term)))
+
+        if scope == "mine" and kpi_filter == "waiting_me":
+            query = query.order_by(Task.updated_at.desc())
+            res = await db.execute(query)
+            tasks = res.scalars().all()
+            waiting: List[TaskSummaryDTO] = []
+            for t in tasks:
+                summary = await TaskService._build_task_summary(db, t, user)
+                if summary.needs_my_action:
+                    waiting.append(summary)
+            total = len(waiting)
+            start = (page - 1) * size
+            return waiting[start:start + size], total
 
         # Count total
         count_q = select(func.count()).select_from(query.subquery())

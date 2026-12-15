@@ -29,7 +29,7 @@ import type { CommentDTO } from "@/lib/types";
 
 interface TiptapSectionEditorProps {
   content: string;
-  onChange: (html: string) => void;
+  onChange: (html: string, isRemote?: boolean) => void;
   editable?: boolean;
   onEditorReady?: (editor: Editor | null) => void;
   onFocus?: (editor: Editor) => void;
@@ -45,6 +45,7 @@ interface TiptapSectionEditorProps {
 }
 
 const EMPTY_COMMENTS: CommentDTO[] = [];
+const EMPTY_PEERS: RemotePeerCursor[] = [];
 
 export function TiptapSectionEditor({
   content,
@@ -57,7 +58,7 @@ export function TiptapSectionEditor({
   onSeedRun,
   comments = EMPTY_COMMENTS,
   activeCommentId = null,
-  remotePeers = [],
+  remotePeers = EMPTY_PEERS,
   onCursorChange,
 }: TiptapSectionEditorProps) {
   const seededYdocRef = useRef<Y.Doc | null>(null);
@@ -97,9 +98,13 @@ export function TiptapSectionEditor({
       extensions,
       content: ydoc ? undefined : content,
       editable,
-      onUpdate: ({ editor: ed }) => {
+      immediatelyRender: false,
+      shouldRerenderOnTransaction: false,
+      onUpdate: ({ editor: ed, transaction }) => {
         if (!isReadyForUpdateRef.current) return;
-        onChange(ed.getHTML());
+        const ySyncMeta = transaction.getMeta("y-sync$");
+        const isRemote = Boolean(ySyncMeta?.isChangeOrigin && !ySyncMeta?.isUndoRedoOperation);
+        onChange(ed.getHTML(), isRemote);
       },
       onSelectionUpdate: ({ editor: ed }) => {
         onCursorChange?.({

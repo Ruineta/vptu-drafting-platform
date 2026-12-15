@@ -17,12 +17,11 @@ import {
   AlertCircle,
   PlusCircle,
   Search,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   SquareArrowOutUpRight,
 } from 'lucide-react';
+import clsx from 'clsx';
+
+type DashboardFilter = 'all' | 'in_progress' | 'waiting_me' | 'finalized';
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardDTO | null>(null);
@@ -30,6 +29,7 @@ export default function DashboardPage() {
   const [loadingTasks, setLoadingTasks] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [activeFilter, setActiveFilter] = useState<DashboardFilter>('all');
   const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -44,12 +44,17 @@ export default function DashboardPage() {
       .catch((err) => console.error('Lỗi tải thống kê bàn làm việc:', err));
   }, []);
 
-  const loadTasks = async (targetPage = page, queryOverride?: string) => {
+  const loadTasks = async (
+    targetPage = page,
+    queryOverride?: string,
+    filterOverride?: DashboardFilter
+  ) => {
     const qVal = queryOverride !== undefined ? queryOverride : appliedSearch;
+    const filterVal = filterOverride !== undefined ? filterOverride : activeFilter;
     try {
       setLoadingTasks(true);
       setLoadError('');
-      const res = await tasksApi.list('mine', qVal || undefined, targetPage, pageSize);
+      const res = await tasksApi.list('mine', qVal || undefined, targetPage, pageSize, filterVal);
       setTasks(res);
       const tot = (res as any).total ?? res.length;
       const tPages = (res as any).totalPages ?? Math.max(1, Math.ceil(tot / pageSize));
@@ -64,13 +69,19 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    loadTasks(1, '');
+    loadTasks(1, '', 'all');
   }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setAppliedSearch(searchTerm);
-    loadTasks(1, searchTerm);
+    loadTasks(1, searchTerm, activeFilter);
+  };
+
+  const handleSelectFilter = (key: DashboardFilter) => {
+    const nextFilter: DashboardFilter = key !== 'all' && activeFilter === key ? 'all' : key;
+    setActiveFilter(nextFilter);
+    loadTasks(1, appliedSearch, nextFilter);
   };
 
   const stats = data?.stats || { total: 0, in_progress: 0, waiting_me: 0, finalized: 0 };
@@ -101,9 +112,19 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Thẻ KPI thống kê */}
+      {/* Thẻ KPI thống kê kiêm bộ lọc danh sách */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="flex items-center gap-3.5 p-4">
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'all'}
+          onClick={() => handleSelectFilter('all')}
+          className={clsx(
+            'text-left rounded-xl border p-4 flex items-center gap-3.5 transition-all cursor-pointer shadow-2xs',
+            activeFilter === 'all'
+              ? 'bg-slate-50 border-slate-400 ring-2 ring-slate-300/60 shadow-sm'
+              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70'
+          )}
+        >
           <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
             <FileText className="w-5 h-5" />
           </div>
@@ -111,9 +132,19 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-500 font-medium">Tổng số hồ sơ</p>
             <p className="text-2xl font-bold text-slate-900 tabular-nums">{stats.total}</p>
           </div>
-        </Card>
+        </button>
 
-        <Card className="flex items-center gap-3.5 p-4">
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'in_progress'}
+          onClick={() => handleSelectFilter('in_progress')}
+          className={clsx(
+            'text-left rounded-xl border p-4 flex items-center gap-3.5 transition-all cursor-pointer shadow-2xs',
+            activeFilter === 'in_progress'
+              ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-300/60 shadow-sm'
+              : 'bg-white border-slate-200 hover:border-amber-300 hover:bg-amber-50/40'
+          )}
+        >
           <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
             <Clock className="w-5 h-5" />
           </div>
@@ -121,9 +152,19 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-500 font-medium">Đang triển khai</p>
             <p className="text-2xl font-bold text-slate-900 tabular-nums">{stats.in_progress}</p>
           </div>
-        </Card>
+        </button>
 
-        <Card className="flex items-center gap-3.5 p-4">
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'waiting_me'}
+          onClick={() => handleSelectFilter('waiting_me')}
+          className={clsx(
+            'text-left rounded-xl border p-4 flex items-center gap-3.5 transition-all cursor-pointer shadow-2xs',
+            activeFilter === 'waiting_me'
+              ? 'bg-blue-50/80 border-blue-500 ring-2 ring-blue-300/60 shadow-sm'
+              : 'bg-white border-slate-200 hover:border-blue-300 hover:bg-blue-50/40'
+          )}
+        >
           <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
             <AlertCircle className="w-5 h-5" />
           </div>
@@ -131,9 +172,19 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-500 font-medium">Chờ tôi xử lý</p>
             <p className="text-2xl font-bold text-blue-700 tabular-nums">{stats.waiting_me}</p>
           </div>
-        </Card>
+        </button>
 
-        <Card className="flex items-center gap-3.5 p-4">
+        <button
+          type="button"
+          aria-pressed={activeFilter === 'finalized'}
+          onClick={() => handleSelectFilter('finalized')}
+          className={clsx(
+            'text-left rounded-xl border p-4 flex items-center gap-3.5 transition-all cursor-pointer shadow-2xs',
+            activeFilter === 'finalized'
+              ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-300/60 shadow-sm'
+              : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40'
+          )}
+        >
           <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
@@ -141,7 +192,7 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-500 font-medium">Đã hoàn thành</p>
             <p className="text-2xl font-bold text-emerald-700 tabular-nums">{stats.finalized}</p>
           </div>
-        </Card>
+        </button>
       </div>
 
       {/* Danh sách Hồ sơ dự thảo văn bản */}
@@ -238,7 +289,7 @@ export default function DashboardPage() {
                 currentPage={page}
                 totalItems={totalCount}
                 pageSize={pageSize}
-                onPageChange={(pNum) => loadTasks(pNum)}
+                onPageChange={(pNum) => loadTasks(pNum, appliedSearch, activeFilter)}
               />
             )}
           </>

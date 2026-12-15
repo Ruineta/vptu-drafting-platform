@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTaskWorkspace } from '@/context/TaskWorkspaceContext';
 import { useAuth } from '@/context/AuthContext';
@@ -136,6 +136,12 @@ export default function CollaborativeDraftPage() {
   const isCheckingServerRef = useRef(false);
   const notifiedServerVersionRef = useRef<Record<string, number>>({});
   const highlightTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const remoteHtmlBufferRef = useRef<
+    Record<string, { contentHtml: string; draftVer: number; updatedAt?: string }>
+  >({});
+  const remoteHtmlTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const localHtmlSyncTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
+  const isDocFrozenRef = useRef(false);
   const docYjsClientRef = useRef<DocumentYjsClient | null>(null);
   const [yjsReady, setYjsReady] = useState(false);
   const [peerPresenceMap, setPeerPresenceMap] = useState<
@@ -575,20 +581,66 @@ export default function CollaborativeDraftPage() {
       },
       onRemoteSectionUpdate: (evt) => {
         if (cancelled) return;
-        setSections((prev) =>
-          prev.map((s) =>
-            s.id === evt.sectionId
-              ? {
-                  ...s,
-                  version_no: evt.draftVer,
-                  content_html: evt.contentHtml || s.content_html,
-                  updated_at: evt.updatedAt || s.updated_at,
-                }
-              : s
-          )
-        );
+        const targetSec = syncStateRef.current.sections.find((s) => s.id === evt.sectionId);
+        const hasLiveEditor = Boolean(targetSec?.can_edit && !isDocFrozenRef.current);
+
+        if (hasLiveEditor) {
+          // Yjs CRDT đã đồng bộ trực tiếp vào ProseMirror, chỉ cập nhật metadata khi chốt version bền vững
+          if (!evt.liveOnly) {
+            setSections((prev) =>
+              prev.map((s) =>
+                s.id === evt.sectionId && (s.version_no !== evt.draftVer || s.updated_at !== evt.updatedAt)
+                  ? {
+                      ...s,
+                      version_no: evt.draftVer,
+                      updated_at: evt.updatedAt || s.updated_at,
+                    }
+                  : s
+              )
+            );
+          }
+        } else {
+          // Đề mục chỉ đọc: gom và làm mượt cập nhật HTML theo nhịp 120ms để tránh chớp màn hình
+          remoteHtmlBufferRef.current[evt.sectionId] = {
+            contentHtml: evt.contentHtml || '',
+            draftVer: evt.draftVer,
+            updatedAt: evt.updatedAt,
+          };
+          if (!remoteHtmlTimerRef.current) {
+            remoteHtmlTimerRef.current = setTimeout(() => {
+              remoteHtmlTimerRef.current = null;
+              if (cancelled) return;
+              const buffered = remoteHtmlBufferRef.current;
+              remoteHtmlBufferRef.current = {};
+              const ids = Object.keys(buffered);
+              if (ids.length === 0) return;
+              setSections((prev) => {
+                let changed = false;
+                const next = prev.map((s) => {
+                  const upd = buffered[s.id];
+                  if (!upd) return s;
+                  const nextHtml = upd.contentHtml || s.content_html;
+                  const nextVer = upd.draftVer;
+                  const nextAt = upd.updatedAt || s.updated_at;
+                  if (s.content_html === nextHtml && s.version_no === nextVer && s.updated_at === nextAt) {
+                    return s;
+                  }
+                  changed = true;
+                  return {
+                    ...s,
+                    version_no: nextVer,
+                    content_html: nextHtml,
+                    updated_at: nextAt,
+                  };
+                });
+                return changed ? next : prev;
+              });
+            }, 120);
+          }
+        }
+
         if (syncStateRef.current.editingSectionId !== evt.sectionId) {
-          setRecentlyUpdatedSectionIds((prev) => ({ ...prev, [evt.sectionId]: true }));
+          setRecentlyUpdatedSectionIds((prev) => (prev[evt.sectionId] ? prev : { ...prev, [evt.sectionId]: true }));
           if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
           highlightTimeoutRef.current = setTimeout(() => {
             setRecentlyUpdatedSectionIds({});
@@ -632,6 +684,13 @@ export default function CollaborativeDraftPage() {
     return () => {
       cancelled = true;
       clearTimeout(fallbackTimer);
+      if (remoteHtmlTimerRef.current) {
+        clearTimeout(remoteHtmlTimerRef.current);
+        remoteHtmlTimerRef.current = null;
+      }
+      remoteHtmlBufferRef.current = {};
+      Object.values(localHtmlSyncTimersRef.current).forEach(clearTimeout);
+      localHtmlSyncTimersRef.current = {};
       document.removeEventListener('visibilitychange', handleVisibilityOrUnload);
       window.removeEventListener('beforeunload', handleBeforeUnloadFlush);
       client.destroy();
@@ -648,14 +707,16 @@ export default function CollaborativeDraftPage() {
     client.announcePresence(editingSectionId || null);
   }, [editingSectionId, activeDocId]);
 
-  // Tự động thu gọn tooltip tên con trỏ sau 3s (giống Google Docs: hiện đầy đủ lúc gõ/di chuyển, sau đó thu gọn)
+  // Tự động thu gọn tooltip tên con trỏ sau 3s (chỉ chạy interval khi còn tooltip đang active)
   useEffect(() => {
-    if (Object.keys(peerPresenceMap).length === 0) return;
+    const now = Date.now();
+    const hasActiveTooltip = Object.values(peerPresenceMap).some((p) => now - p.lastActiveAt < 3500);
+    if (!hasActiveTooltip) return;
     const timer = setInterval(() => {
       setPresenceTick((t) => t + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [peerPresenceMap]);
+  }, [peerPresenceMap, presenceTick]);
 
   const handleCursorChangeForSection = useCallback(
     (secId: string, cursor: { anchor: number; head: number }) => {
@@ -699,15 +760,25 @@ export default function CollaborativeDraftPage() {
     [handleEditorReady]
   );
 
-  const handleSectionContentChange = useCallback((secId: string, html: string) => {
+  const handleSectionContentChange = useCallback((secId: string, html: string, isRemote = false) => {
+    docYjsClientRef.current?.setLatestSectionHtml(secId, html);
     if (syncStateRef.current.editingSectionId === secId) {
       syncStateRef.current.editorContent = html;
-      setEditorContent(html);
     }
-    docYjsClientRef.current?.setLatestSectionHtml(secId, html);
-    setSections((prev) =>
-      prev.map((s) => (s.id === secId ? { ...s, content_html: html } : s))
-    );
+    // Cập nhật từ đồng nghiệp qua Yjs không kích hoạt re-render React trên mỗi phím gõ
+    if (isRemote) return;
+
+    const prevTimer = localHtmlSyncTimersRef.current[secId];
+    if (prevTimer) clearTimeout(prevTimer);
+    localHtmlSyncTimersRef.current[secId] = setTimeout(() => {
+      delete localHtmlSyncTimersRef.current[secId];
+      if (syncStateRef.current.editingSectionId === secId) {
+        setEditorContent(html);
+      }
+      setSections((prev) =>
+        prev.map((s) => (s.id === secId && s.content_html !== html ? { ...s, content_html: html } : s))
+      );
+    }, 250);
   }, []);
 
   const commitEditingSection = useCallback(async (secId: string) => {
@@ -869,10 +940,12 @@ export default function CollaborativeDraftPage() {
           if (!localSec) continue;
 
           if (serverSec.id !== curEditingId) {
-            if (
-              serverSec.version_no > localSec.version_no ||
-              serverSec.content_html !== localSec.content_html
-            ) {
+            const wsConnected = Boolean(docYjsClientRef.current?.isConnected());
+            const hasChanged = wsConnected
+              ? serverSec.version_no > localSec.version_no
+              : serverSec.version_no > localSec.version_no ||
+                serverSec.content_html !== localSec.content_html;
+            if (hasChanged) {
               changedIdleMap[serverSec.id] = serverSec;
               changedTitles.push(serverSec.title);
             }
@@ -1624,25 +1697,33 @@ export default function CollaborativeDraftPage() {
   saveHandlerRef.current = handleToolbarSaveActive;
 
   const totalFeedbackCount = feedbackItems.length || comments.length;
-  const nowMs = Date.now();
-  const livePeersBySection = Object.entries(peerPresenceMap).reduce<Record<string, RemotePeerCursor[]>>(
-    (acc, [actorId, p]) => {
-      if (p.sectionId) {
-        const cursor: RemotePeerCursor = {
-          actorId,
-          actorName: p.name,
-          color: p.color,
-          anchor: p.anchor,
-          head: p.head,
-          active: nowMs - p.lastActiveAt < 3000,
-        };
-        acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], cursor] : [cursor];
-      }
-      return acc;
-    },
-    {}
+  const livePeersBySection = useMemo(() => {
+    const nowMs = Date.now();
+    return Object.entries(peerPresenceMap).reduce<Record<string, RemotePeerCursor[]>>(
+      (acc, [actorId, p]) => {
+        if (p.sectionId) {
+          const cursor: RemotePeerCursor = {
+            actorId,
+            actorName: p.name,
+            color: p.color,
+            anchor: p.anchor,
+            head: p.head,
+            active: nowMs - p.lastActiveAt < 3000,
+          };
+          acc[p.sectionId] = acc[p.sectionId] ? [...acc[p.sectionId], cursor] : [cursor];
+        }
+        return acc;
+      },
+      {}
+    );
+  }, [peerPresenceMap, presenceTick]);
+
+  isDocFrozenRef.current = Boolean(
+    task &&
+      (task.workflow_state === 'V2_FINALIZED' ||
+        task.pending_gate !== 'NONE' ||
+        task.documents?.some((d) => d.is_frozen))
   );
-  void presenceTick;
 
   return (
     <div className="font-sans fixed inset-0 z-50 bg-[#eef2f6] flex flex-col overflow-hidden">

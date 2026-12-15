@@ -23,6 +23,7 @@ async def list_tasks(
     scope: str = Query("mine", regex="^(mine|archive)$"),
     state: Optional[str] = None,
     q: Optional[str] = None,
+    filter: Optional[str] = Query(None, regex="^(all|in_progress|waiting_me|finalized)$"),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -31,7 +32,9 @@ async def list_tasks(
     """
     SC02, SC12: Danh sách hồ sơ văn bản theo phân quyền, bộ lọc và phân trang
     """
-    items, total = await TaskService.list_tasks(db, current_user, scope, state, q, page, size)
+    items, total = await TaskService.list_tasks(
+        db, current_user, scope, state, q, page, size, kpi_filter=filter
+    )
     return {
         "items": items,
         "total": total,

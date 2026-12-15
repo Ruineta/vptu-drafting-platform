@@ -73,12 +73,19 @@ export const dashboardApi = {
 };
 
 export const tasksApi = {
-  list: async (scope: 'mine' | 'archive' = 'mine', q?: string, page: number = 1, size: number = 20) => {
+  list: async (
+    scope: 'mine' | 'archive' = 'mine',
+    q?: string,
+    page: number = 1,
+    size: number = 20,
+    filter?: 'all' | 'in_progress' | 'waiting_me' | 'finalized'
+  ) => {
     if (scope === 'archive') {
       return tasksApi.archive(q, page, size);
     }
     const params = new URLSearchParams({ scope, page: String(page), size: String(size) });
     if (q) params.set('q', q);
+    if (filter) params.set('filter', filter);
     const res = await apiClient<any>(`/tasks?${params.toString()}`);
     let items: any = [];
     if (res && Array.isArray(res.items)) {

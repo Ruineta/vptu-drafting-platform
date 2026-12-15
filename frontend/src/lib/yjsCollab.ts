@@ -29,6 +29,7 @@ export interface LiveSectionUpdateEvent {
   actorId?: string;
   actorName?: string;
   updatedAt?: string;
+  liveOnly?: boolean;
 }
 
 export interface PeerPresenceEvent {
@@ -110,6 +111,10 @@ export class DocumentYjsClient {
 
   public isReady(): boolean {
     return this.initialized;
+  }
+
+  public isConnected(): boolean {
+    return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN);
   }
 
   public getOrCreateSectionDoc(sectionId: string, initialVer = 1): Y.Doc {
@@ -390,6 +395,7 @@ export class DocumentYjsClient {
               actorId: msg.actor_id,
               actorName: msg.actor_name,
               updatedAt: msg.updated_at,
+              liveOnly: Boolean(msg.live_only),
             });
           } else if ((msg.type === 'sync_ack' || msg.type === 'checkpoint_saved') && msg.section_id) {
             if (typeof msg.seq_id === 'number') {

@@ -18,6 +18,23 @@ export function updateCommentHighlights(
 ): void {
   if (!editor || editor.isDestroyed) return;
   try {
+    const current = commentHighlightPluginKey.getState(editor.state);
+    if (
+      current &&
+      current.activeCommentId === activeCommentId &&
+      current.comments.length === comments.length &&
+      current.comments.every((item, idx) => {
+        const next = comments[idx];
+        return (
+          item.id === next.id &&
+          item.status === next.status &&
+          item.anchor_text === next.anchor_text &&
+          item.content === next.content
+        );
+      })
+    ) {
+      return;
+    }
     editor.view.dispatch(
       editor.state.tr.setMeta(commentHighlightPluginKey, {
         comments,

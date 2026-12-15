@@ -58,7 +58,7 @@ interface DocumentCanvasProps {
   onMouseUp: () => void;
   onDocumentClick: (e: React.MouseEvent) => void;
   onSectionFocus: (sec: SectionDTO, editor: Editor) => void;
-  onSectionContentChange: (secId: string, html: string) => void;
+  onSectionContentChange: (secId: string, html: string, isRemote?: boolean) => void;
   onEditorReady: (editor: Editor | null) => void;
   onOpenAddComment: (bubble: SelectionBubbleState) => void;
   yjsReady: boolean;
@@ -122,7 +122,7 @@ interface SectionBoxItemProps {
   pendingUpdate?: SectionDTO;
   isRecentlyUpdated: boolean;
   onSectionFocus: (sec: SectionDTO, editor: Editor) => void;
-  onSectionContentChange: (secId: string, html: string) => void;
+  onSectionContentChange: (secId: string, html: string, isRemote?: boolean) => void;
   onSectionEditorMount: (secId: string, editor: Editor | null) => void;
   onResolveConflict?: (secId: string) => void;
   onApplyPendingUpdate?: (secId: string) => void;
@@ -181,8 +181,8 @@ const SectionBoxItem = memo(function SectionBoxItem({
   );
 
   const handleChange = useCallback(
-    (html: string) => {
-      onSectionContentChange(sec.id, html);
+    (html: string, isRemote?: boolean) => {
+      onSectionContentChange(sec.id, html, isRemote);
     },
     [onSectionContentChange, sec.id]
   );
@@ -213,10 +213,12 @@ const SectionBoxItem = memo(function SectionBoxItem({
             : isRecentlyUpdated
               ? 'border-2 border-blue-300 ring-2 ring-blue-200/70 bg-blue-50/20 p-3 -mx-3'
               : 'border-2 border-transparent hover:border-slate-200/80 hover:bg-slate-50/40 p-3 -mx-3'
-          : 'border-2 border-rose-100/70 bg-slate-50/30 p-3 -mx-3'
+          : !sec.can_edit
+            ? 'border-2 border-rose-100/70 bg-slate-50/30 p-3 pb-9 -mx-3'
+            : 'border-2 border-rose-100/70 bg-slate-50/30 p-3 -mx-3'
       )}
     >
-      {/* Icon ổ khóa đỏ nhạt góc trên bên phải cho đề mục không có quyền sửa */}
+      {/* Icon ổ khóa đỏ nhạt góc dưới bên phải cho đề mục không có quyền sửa */}
       {!sec.can_edit && (
         <span
           title={
@@ -225,7 +227,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
               : 'Bạn không có quyền soạn thảo mục này'
           }
           aria-label="Không có quyền soạn thảo mục này"
-          className="print-hide absolute top-2.5 right-2.5 inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-50/90 text-rose-400 border border-rose-200/70 select-none"
+          className="print-hide absolute bottom-2.5 right-2.5 inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-50/90 text-rose-400 border border-rose-200/70 select-none"
         >
           <Lock className="w-4 h-4" />
         </span>
@@ -233,12 +235,7 @@ const SectionBoxItem = memo(function SectionBoxItem({
 
       {/* Tiêu đề Đề mục (ẩn đối với phần Lời mở đầu / Căn cứ ban hành) */}
       {!isPreamble && (
-        <h2
-          className={clsx(
-            'text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5]',
-            !sec.can_edit && 'pr-9'
-          )}
-        >
+        <h2 className="text-[13pt] font-bold text-slate-900 mb-1.5 font-serif leading-[1.5]">
           {sec.title}
         </h2>
       )}
@@ -455,18 +452,28 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         : null;
       const editingElBeforeTop = editingEl ? editingEl.getBoundingClientRect().top : null;
 
-      // Xóa toàn bộ spacer cũ trước khi đo lại vị trí chuẩn từ đầu trang
-      const oldSpacers = contentEl.querySelectorAll<HTMLElement>('[data-page-break-spacer="true"]');
-      oldSpacers.forEach((el) => {
-        el.style.marginTop = '';
-        delete el.dataset.pageBreakSpacer;
-      });
+      // Ghi nhớ spacer cũ để chỉ cập nhật DOM khi giá trị thực sự đổi (tránh giật/nhấp nháy)
+      const prevSpacers = Array.from(
+        contentEl.querySelectorAll<HTMLElement>('[data-page-break-spacer="true"]')
+      );
+      const prevMarginMap = new Map<HTMLElement, number>();
+      const oldSpacerShiftMap = new Map<HTMLElement, number>();
+      for (const el of prevSpacers) {
+        const applied = parseFloat(el.dataset.pageBreakMargin || '0') || 0;
+        const base = parseFloat(el.dataset.pageBreakBaseMargin || '0') || 0;
+        prevMarginMap.set(el, applied);
+        oldSpacerShiftMap.set(el, Math.max(0, applied - base));
+      }
 
+      const nextSpacers = new Map<HTMLElement, { nextMargin: number; baseMargin: number }>();
       const canvasTop = canvasEl.getBoundingClientRect().top;
 
+      let domShiftY = 0;
       const pushElementIfNeeded = (el: HTMLElement, minRemainingSpace?: number) => {
+        const oldOwnShift = oldSpacerShiftMap.get(el) || 0;
         const rect = el.getBoundingClientRect();
-        const top = rect.top - canvasTop;
+        const naturalTop = rect.top - canvasTop - domShiftY;
+        const top = naturalTop + domShiftY;
         const height = rect.height;
         const bottom = top + height;
 
@@ -489,16 +496,40 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
         }
 
         if (targetTop !== null && targetTop > top + 1) {
-          const baseMarginTop = parseFloat(window.getComputedStyle(el).marginTop) || 0;
-          const nextMargin = Math.ceil(baseMarginTop + (targetTop - top));
-          el.style.marginTop = `${nextMargin}px`;
-          el.dataset.pageBreakSpacer = 'true';
-
-          // Bù trừ nếu xảy ra CSS margin collapsing với phần tử phía trên
-          const afterTop = el.getBoundingClientRect().top - canvasTop;
-          if (afterTop < targetTop - 1) {
-            el.style.marginTop = `${Math.ceil(nextMargin + (targetTop - afterTop))}px`;
+          const baseMarginTop =
+            el.dataset.pageBreakBaseMargin !== undefined
+              ? parseFloat(el.dataset.pageBreakBaseMargin) || 0
+              : parseFloat(window.getComputedStyle(el).marginTop) || 0;
+          const nextMargin = Math.ceil(baseMarginTop + (targetTop - naturalTop) - oldOwnShift + (targetTop - top > 0 ? 0 : 0));
+          const computedNext = Math.ceil(
+            (prevMarginMap.has(el) ? prevMarginMap.get(el)! : baseMarginTop) + (targetTop - top)
+          );
+          const finalMargin = Math.max(baseMarginTop, computedNext, nextMargin);
+          nextSpacers.set(el, { nextMargin: finalMargin, baseMargin: baseMarginTop });
+          if (prevMarginMap.get(el) !== finalMargin) {
+            el.dataset.pageBreakBaseMargin = String(baseMarginTop);
+            el.dataset.pageBreakMargin = String(finalMargin);
+            el.dataset.pageBreakSpacer = 'true';
+            el.style.marginTop = `${finalMargin}px`;
+            const afterTop = el.getBoundingClientRect().top - canvasTop;
+            if (afterTop < targetTop - 1) {
+              const adjusted = Math.ceil(finalMargin + (targetTop - afterTop));
+              el.dataset.pageBreakMargin = String(adjusted);
+              el.style.marginTop = `${adjusted}px`;
+              nextSpacers.set(el, { nextMargin: adjusted, baseMargin: baseMarginTop });
+              domShiftY += adjusted - (prevMarginMap.get(el) ?? baseMarginTop);
+            } else {
+              domShiftY += finalMargin - (prevMarginMap.get(el) ?? baseMarginTop);
+            }
           }
+        } else if (prevMarginMap.has(el)) {
+          const oldVal = prevMarginMap.get(el)!;
+          const base = parseFloat(el.dataset.pageBreakBaseMargin || '0') || 0;
+          el.style.marginTop = '';
+          delete el.dataset.pageBreakSpacer;
+          delete el.dataset.pageBreakMargin;
+          delete el.dataset.pageBreakBaseMargin;
+          domShiftY -= oldVal - base;
         }
       };
 
@@ -614,10 +645,32 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
 
   recalculatePaginationRef.current = recalculatePagination;
 
+  const sectionsStructureKey = useMemo(
+    () => sections.map((s) => `${s.id}:${s.can_edit ? 1 : 0}`).join('|'),
+    [sections]
+  );
+
+  const readOnlyContentKey = useMemo(
+    () =>
+      sections
+        .map((s) => {
+          const secFrozen = Boolean(
+            task.workflow_state === 'V2_FINALIZED' ||
+              task.pending_gate !== 'NONE' ||
+              task.documents?.find((d) => d.id === s.document_id)?.is_frozen
+          );
+          if (s.can_edit && !secFrozen && yjsReady) return '';
+          return `${s.id}:${(s.content_html || '').length}:${s.version_no}`;
+        })
+        .join('|'),
+    [sections, task.workflow_state, task.pending_gate, task.documents, yjsReady]
+  );
+
   useLayoutEffect(() => {
     recalculatePagination();
   }, [
-    sections,
+    sectionsStructureKey,
+    readOnlyContentKey,
     kind,
     editingSectionId,
     yjsReady,
@@ -630,24 +683,29 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
     const contentEl = contentRef.current;
     if (!contentEl || typeof ResizeObserver === 'undefined') return;
     let rafId = 0;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const observer = new ResizeObserver(() => {
       if (isPaginatingRef.current) return;
       const rect = contentEl.getBoundingClientRect();
       const width = Math.round(rect.width);
       const height = Math.round(rect.height);
       if (
-        Math.abs(height - lastPaginatedSizeRef.current.height) <= 2 &&
-        Math.abs(width - lastPaginatedSizeRef.current.width) <= 2
+        Math.abs(height - lastPaginatedSizeRef.current.height) <= 4 &&
+        Math.abs(width - lastPaginatedSizeRef.current.width) <= 4
       ) {
         return;
       }
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        recalculatePagination();
-      });
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          recalculatePagination();
+        });
+      }, 100);
     });
     observer.observe(contentEl);
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       cancelAnimationFrame(rafId);
       observer.disconnect();
     };

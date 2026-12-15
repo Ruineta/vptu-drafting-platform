@@ -18,7 +18,6 @@ interface DemoAccountItem {
   full_name: string;
   position_title: string;
   department_name: string;
-  role_description: string;
   system_role: string;
 }
 
@@ -28,7 +27,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Chu Đình Hà',
     position_title: 'Chuyên viên chính',
     department_name: 'Phòng Tổng hợp',
-    role_description: 'Chủ trì: Khởi tạo hồ sơ, soạn đề cương & tiếp thu giải trình',
     system_role: 'STAFF',
   },
   {
@@ -36,7 +34,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Lê Văn Nam',
     position_title: 'Chuyên viên chuyên trách',
     department_name: 'Phòng Kinh tế',
-    role_description: 'Phối hợp: Biên soạn đề mục kinh tế & ngân sách',
     system_role: 'STAFF',
   },
   {
@@ -44,7 +41,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Phạm Thu Lan',
     position_title: 'Chuyên viên',
     department_name: 'Phòng Văn hóa – Xã hội',
-    role_description: 'Phối hợp: Biên soạn đề mục văn hóa & xã hội',
     system_role: 'STAFF',
   },
   {
@@ -52,7 +48,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Nguyễn Văn An',
     position_title: 'Phó Chánh Văn phòng',
     department_name: 'Lãnh đạo Văn phòng Thành ủy',
-    role_description: 'Lãnh đạo phụ trách: Giao việc, duyệt đề cương & ký duyệt',
     system_role: 'LEADER',
   },
   {
@@ -60,7 +55,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Hoàng Quốc Bảo',
     position_title: 'Quản trị viên Hệ thống',
     department_name: 'Trung tâm CNTT & Dữ liệu Đảng bộ',
-    role_description: 'Quản trị: Quản lý người dùng, cây phòng ban & ATTT',
     system_role: 'ADMIN',
   },
   {
@@ -68,7 +62,6 @@ const DEFAULT_DEMO_ACCOUNTS: DemoAccountItem[] = [
     full_name: 'Đỗ Minh Tuấn',
     position_title: 'Đại diện Sở Tài chính',
     department_name: 'Sở Tài chính Hà Nội',
-    role_description: 'Tổ Biên tập ngoài: Tham gia góp ý phản biện neo ngữ cảnh',
     system_role: 'STAFF',
   },
 ];
@@ -325,15 +318,11 @@ export default function LoginPage() {
               {(demoAccounts.length > 0 ? demoAccounts : DEFAULT_DEMO_ACCOUNTS).map((acc) => {
                 const isSelected = username === acc.username;
                 const shortRole =
-                  acc.username === 'chudinhha'
-                    ? 'Chủ trì'
-                    : acc.username === 'nguyenvanan'
-                      ? 'Lãnh đạo'
-                      : acc.username === 'hoangquocbao'
-                        ? 'Quản trị'
-                        : acc.username === 'stc_reviewer'
-                          ? 'Góp ý'
-                          : 'Phối hợp';
+                  acc.system_role === 'LEADER'
+                    ? 'Lãnh đạo'
+                    : acc.system_role === 'ADMIN'
+                      ? 'Quản trị viên'
+                      : 'Chuyên viên';
                 return (
                   <button
                     key={acc.username}
