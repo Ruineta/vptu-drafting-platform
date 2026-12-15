@@ -73,16 +73,19 @@ export const DraftHeader: React.FC<DraftHeaderProps> = ({
           .filter((act) => FSM_TRANSITION_ACTIONS.includes(act) && Boolean(ACTION_LABELS[act]))
           .map((act) => {
             const isReturn = act.startsWith('RETURN') || act === 'REQUEST_REDRAFT';
+            const isSecondary = act === 'EXTEND_FEEDBACK';
             return (
               <Button
                 key={act}
                 size="sm"
-                variant={isReturn ? 'outline' : 'primary'}
+                variant={isReturn || isSecondary ? 'outline' : 'primary'}
                 className={clsx(
                   'text-xs py-1 px-3 font-semibold whitespace-nowrap shadow-xs',
                   isReturn
                     ? 'border-red-300 text-red-700 hover:bg-red-50'
-                    : 'bg-blue-600 hover:bg-blue-700 text-white'
+                    : isSecondary
+                      ? 'border-blue-300 text-blue-700 hover:bg-blue-50'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white'
                 )}
                 onClick={() => onRequestAction(act)}
               >

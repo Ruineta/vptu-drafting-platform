@@ -81,6 +81,13 @@ class WorkflowService:
             "to_gate": "NONE",
             "actor": "LEAD_AUTHOR"
         },
+        "EXTEND_FEEDBACK": {
+            "from_state": "FEEDBACK_COLLECTED",
+            "from_gate": "NONE",
+            "to_state": "FEEDBACK_COLLECTED",
+            "to_gate": "NONE",
+            "actor": "LEAD_AUTHOR"
+        },
         "SUBMIT_V2": {
             "from_state": ("FEEDBACK_COLLECTED", "V2_REVISING"),
             "from_gate": "NONE",
@@ -254,6 +261,18 @@ class WorkflowService:
             elif WorkflowService._parse_deadline(str(deadline)) is None:
                 failed.append("Thời hạn thu nhận ý kiến đóng góp không đúng định dạng ngày/giờ hợp lệ")
 
+        elif action == "EXTEND_FEEDBACK":
+            p = payload or {}
+            deadline = p.get("feedback_deadline")
+            if not deadline:
+                failed.append("Bắt buộc phải chọn thời hạn gia hạn lấy ý kiến mới")
+            else:
+                parsed = WorkflowService._parse_deadline(str(deadline))
+                if parsed is None:
+                    failed.append("Thời hạn gia hạn không đúng định dạng ngày/giờ hợp lệ")
+                elif parsed <= datetime.utcnow():
+                    failed.append("Thời hạn gia hạn phải lớn hơn thời điểm hiện tại")
+
         elif action == "SUBMIT_V2":
             # Guard Phase cuối: Mọi góp ý trong Bảng tiếp thu - giải trình phải đã được tiếp thu hoặc giải trình trước khi trình Lãnh đạo
             await WorkflowService._sync_missing_feedback_items(db, task.id)
@@ -332,6 +351,11 @@ class WorkflowService:
                     db.add(mem)
             # Đồng bộ các góp ý gốc đã có (nếu có) sang bảng tiếp thu - giải trình
             await WorkflowService._sync_missing_feedback_items(db, task.id)
+
+        elif action == "EXTEND_FEEDBACK":
+            raw_deadline = p.get("feedback_deadline")
+            if raw_deadline:
+                task.feedback_deadline = WorkflowService._parse_deadline(str(raw_deadline))
 
         elif action in ("CLOSE_FEEDBACK", "SUBMIT_V2"):
             await WorkflowService._clone_v1_to_v2_if_needed(db, task, user)

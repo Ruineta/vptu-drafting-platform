@@ -718,6 +718,19 @@ async def _test_clean_uc01_to_uc04_workflow_zero_initial_sections():
         assert fb1["resolution"] == "PARTIAL"
         assert "ngày 27 hằng tháng" in fb1["explanation"]
 
+        # Trong thời gian lấy ý kiến (chưa hết hạn), chưa thể gọi trực tiếp SUBMIT_V2 trước khi chốt góp ý -> 403
+        early_submit_v2 = await client.post(
+            f"/api/v1/tasks/{task_id}/transitions",
+            json={"action": "SUBMIT_V2"},
+            headers=h_ha
+        )
+        assert early_submit_v2.status_code == 403
+
+        # Chốt góp ý (CLOSE_FEEDBACK -> V2_REVISING)
+        close_res = await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
+        assert close_res.status_code == 200
+        assert close_res.json()["workflow_state"] == "V2_REVISING"
+
         # Thử trình Lãnh đạo phê duyệt (SUBMIT_V2) khi cmt2 vẫn đang PENDING -> Bị Guard chặn (409)
         fail_submit_v2 = await client.post(
             f"/api/v1/tasks/{task_id}/transitions",
@@ -726,15 +739,12 @@ async def _test_clean_uc01_to_uc04_workflow_zero_initial_sections():
         )
         assert fail_submit_v2.status_code == 409
 
-        # user-ha chốt Resolve cho cmt2 -> Chuyển sang phase Hoàn thiện (CLOSE_FEEDBACK -> V2_REVISING) -> Trình Lãnh đạo (SUBMIT_V2 -> READY_TO_SIGN)
+        # user-ha chốt Resolve cho cmt2 -> Trình Lãnh đạo (SUBMIT_V2 -> READY_TO_SIGN)
         await client.post(
             f"/api/v1/comments/{cmt2['id']}/resolve",
             json={"resolution": "ACCEPTED", "explanation": "Tiếp thu bổ sung Quyết định số 12-QĐ/TU vào phần căn cứ."},
             headers=h_ha
         )
-        close_res = await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
-        assert close_res.status_code == 200
-        assert close_res.json()["workflow_state"] == "V2_REVISING"
 
         # Kiểm tra ở V2_REVISING: Liên kết section_id của Comment, FeedbackItem và lịch sử SectionRevision vẫn bảo toàn 100%
         v2_secs = (await client.get(f"/api/v1/tasks/{task_id}/sections?kind=DU_THAO&version=V2", headers=h_nam)).json()
@@ -811,6 +821,7 @@ async def _test_return_v2_and_request_redraft_v2_resync():
         await client.put(f"/api/v1/sections/{sec_id}/content", json={"content_html": "<p>Nội dung vòng 1</p>", "lock_token": "auto", "base_version": 1}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V1"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "RELEASE_V1", "payload": {"reviewer_ids": ["user-tuan"], "feedback_deadline": "2099-12-31"}}, headers=h_an)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V2"}, headers=h_ha)
 
         # Lãnh đạo trả lại bản hoàn thiện về V2_REVISING (RETURN_V2) mà không đạp về V1_DRAFTING
@@ -864,6 +875,7 @@ async def _test_to_trinh_doc_type_no_duplicate_and_zero_feedback_packaging():
         await client.put(f"/api/v1/sections/{secs[0]['id']}/content", json={"content_html": "<p>Nội dung tờ trình đầy đủ</p>", "lock_token": "auto", "base_version": 1}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V1"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "RELEASE_V1", "payload": {"reviewer_ids": ["user-tuan"], "feedback_deadline": "2099-12-31"}}, headers=h_an)
+        await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "CLOSE_FEEDBACK"}, headers=h_ha)
         await client.post(f"/api/v1/tasks/{task_id}/transitions", json={"action": "SUBMIT_V2"}, headers=h_ha)
 
         pkg = (await client.get(f"/api/v1/tasks/{task_id}/package", headers=h_an)).json()

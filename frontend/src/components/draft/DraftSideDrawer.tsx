@@ -87,7 +87,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
       usersApi
         .list()
         .then((list) => setAllUsers(list))
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [activeRightTab, canManageMembers, allUsers.length]);
 
@@ -461,7 +461,7 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-blue-900 flex items-center gap-1.5">
                     <MessageSquare className="w-3.5 h-3.5 text-blue-700" />
-                    Thêm góp ý neo câu chữ
+                    Thêm góp ý
                   </span>
                   <button
                     type="button"
@@ -472,9 +472,40 @@ export const DraftSideDrawer: React.FC<DraftSideDrawerProps> = ({
                   </button>
                 </div>
 
-                <div className="border-l-2 border-amber-500 bg-amber-50/70 p-2 rounded text-xs italic text-slate-800 font-serif leading-relaxed">
-                  “{draftComment.anchorText}”
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    Đề mục góp ý
+                  </label>
+                  <select
+                    value={draftComment.sectionId}
+                    onChange={(e) => {
+                      const nextSecId = e.target.value;
+                      const prevSec = sections.find((s) => s.id === draftComment.sectionId);
+                      const nextSec = sections.find((s) => s.id === nextSecId);
+                      const shouldSyncAnchor =
+                        !draftComment.anchorText ||
+                        (prevSec && draftComment.anchorText === prevSec.title);
+                      onDraftCommentChange({
+                        ...draftComment,
+                        sectionId: nextSecId,
+                        anchorText: shouldSyncAnchor && nextSec ? nextSec.title : draftComment.anchorText,
+                      });
+                    }}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-slate-50 focus:bg-white text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  >
+                    {sections.map((sec, idx) => (
+                      <option key={sec.id} value={sec.id}>
+                        #{idx + 1} {sec.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                {draftComment.anchorText && (
+                  <div className="border-l-2 border-amber-500 bg-amber-50/70 p-2 rounded text-xs italic text-slate-800 font-serif leading-relaxed">
+                    “{draftComment.anchorText}”
+                  </div>
+                )}
 
                 <textarea
                   rows={3}

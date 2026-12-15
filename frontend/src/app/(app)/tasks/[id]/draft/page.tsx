@@ -1837,6 +1837,16 @@ export default function CollaborativeDraftPage() {
               ['V1_DRAFTING', 'FEEDBACK_COLLECTED'].includes(task.workflow_state)
             }
             onOpenSectionSetup={() => setIsManagingSections(true)}
+            canComment={canComment}
+            onQuickCommentSection={(sec) => {
+              setDraftComment({
+                sectionId: sec.id,
+                anchorText: sec.title,
+                content: '',
+              });
+              setActiveRightTab('comments');
+              setSelectionBubble(null);
+            }}
             onMouseUp={handleMouseUp}
             onDocumentClick={handleDocumentClick}
             onSectionFocus={handleSectionFocus}

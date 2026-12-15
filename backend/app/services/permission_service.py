@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -160,13 +161,22 @@ class PermissionService:
 
         elif state == "FEEDBACK_COLLECTED":
             if gate == "NONE":
-                if is_leader or is_lead_author or task_role in ("SECTION_AUTHOR", "REVIEWER", "COLLABORATOR"):
+                is_deadline_expired = bool(
+                    task.feedback_deadline and datetime.utcnow() > task.feedback_deadline
+                )
+                if not is_deadline_expired and (
+                    is_leader or is_lead_author or task_role in ("SECTION_AUTHOR", "REVIEWER", "COLLABORATOR")
+                ):
                     actions.append("COMMENT")
                 if is_lead_author:
                     actions.extend([
                         "EDIT_DRAFT", "EDIT_OUTLINE", "MANAGE_REFERENCES", "MANAGE_MEMBERS",
-                        "RESOLVE_FEEDBACK", "CLOSE_FEEDBACK", "SUBMIT_V2"
+                        "RESOLVE_FEEDBACK"
                     ])
+                    if is_deadline_expired:
+                        actions.extend(["EXTEND_FEEDBACK", "SUBMIT_V2"])
+                    else:
+                        actions.append("CLOSE_FEEDBACK")
                 elif task_role == "SECTION_AUTHOR":
                     actions.extend(["EDIT_DRAFT", "RESOLVE_FEEDBACK"])
 

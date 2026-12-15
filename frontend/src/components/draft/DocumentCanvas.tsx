@@ -13,6 +13,7 @@ import type { RemotePeerCursor } from '@/components/editor/RemoteCursorExtension
 import { getDocumentTypeLabel, getDocumentShortCode, isPreambleSection } from '@/lib/constants';
 import {
   MessageSquare,
+  MessageSquarePlus,
   Lock,
   AlertTriangle,
   GitMerge,
@@ -55,6 +56,8 @@ interface DocumentCanvasProps {
   onSaveToTrinhSections?: (sections: ToTrinhSectionDraft[]) => Promise<void>;
   canManageSections?: boolean;
   onOpenSectionSetup?: () => void;
+  canComment?: boolean;
+  onQuickCommentSection?: (sec: SectionDTO) => void;
   onMouseUp: () => void;
   onDocumentClick: (e: React.MouseEvent) => void;
   onSectionFocus: (sec: SectionDTO, editor: Editor) => void;
@@ -131,6 +134,8 @@ interface SectionBoxItemProps {
   runWithoutBroadcast: (secId: string, fn: () => void) => void;
   livePeers?: RemotePeerCursor[];
   onCursorChange?: (secId: string, cursor: { anchor: number; head: number }) => void;
+  canComment?: boolean;
+  onQuickCommentSection?: (sec: SectionDTO) => void;
 }
 
 const EMPTY_PEERS: RemotePeerCursor[] = [];
@@ -157,6 +162,8 @@ const SectionBoxItem = memo(function SectionBoxItem({
   runWithoutBroadcast,
   livePeers = EMPTY_PEERS,
   onCursorChange,
+  canComment = false,
+  onQuickCommentSection,
 }: SectionBoxItemProps) {
   const canEditThis = sec.can_edit && !isDocFrozen;
   const isPreamble = isPreambleSection(sec);
@@ -218,6 +225,22 @@ const SectionBoxItem = memo(function SectionBoxItem({
             : 'border-2 border-rose-100/70 bg-slate-50/30 p-3 -mx-3'
       )}
     >
+      {/* Nút thêm góp ý nhanh khi hover đề mục (giống Google Docs) */}
+      {canComment && onQuickCommentSection && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuickCommentSection(sec);
+          }}
+          title="Thêm góp ý cho đề mục này"
+          className="print-hide absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 shadow-sm text-[11px] font-sans font-semibold cursor-pointer"
+        >
+          <MessageSquarePlus className="w-3.5 h-3.5" />
+          <span>Góp ý</span>
+        </button>
+      )}
+
       {/* Icon ổ khóa đỏ nhạt góc dưới bên phải cho đề mục không có quyền sửa */}
       {!sec.can_edit && (
         <span
@@ -396,6 +419,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
   onSaveToTrinhSections,
   canManageSections = false,
   onOpenSectionSetup,
+  canComment = false,
+  onQuickCommentSection,
   onMouseUp,
   onDocumentClick,
   onSectionFocus,
@@ -1115,6 +1140,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                   runWithoutBroadcast={runWithoutBroadcast}
                   livePeers={livePeersBySection[sec.id] || EMPTY_PEERS}
                   onCursorChange={onCursorChange}
+                  canComment={canComment}
+                  onQuickCommentSection={onQuickCommentSection}
                 />
               );
             })}
